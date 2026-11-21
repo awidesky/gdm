@@ -266,11 +266,11 @@ int main() {
             if (!r.sane) std::cout << "    sanity: [MISMATCH] " << r.mismatchDetail << "\n";
         };
 
-        printResult("1) no-op       ", noOp);
-        printResult("2) check-only  ", check);
+        printResult("1) no-op        ", noOp);
+        printResult("2) check-only   ", check);
         printResult("3) qword replace", qword);
         printResult("4) dword replace", dword);
-        printResult("5) byte replace", byte);
+        printResult("5) byte replace ", byte);
 
         if (noOp.averageNs > 0.0) {
             std::cout << "  no-op=1x, "
