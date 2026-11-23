@@ -97,6 +97,10 @@ bool isInternalFrame(const cpptrace::stacktrace_frame& frame) {
         "glutil::debug::printStackTrace",
         "glutil::debug::stringStackTrace",
         "glutil::debug::getCalledGLfunctionName",
+        // glad wrappers come from DWARF ("glad_debug_impl_X") when debug info is reachable,
+        // and from the symbol table otherwise, where Mach-O adds
+        // a leading underscore ("_glad_debug_impl_X"). Both must match.
+        "glad_debug_impl_",
         "_glad_debug_impl_",
     };
     const std::string_view symbol = frame.symbol;
@@ -106,7 +110,21 @@ bool isInternalFrame(const cpptrace::stacktrace_frame& frame) {
 }
 
 // How many extra frames are captured so the internal ones at the top can be found.
-constexpr std::size_t kInternalScanDepth = 12;
+// cpptrace's max_depth counts physical frames from the top, so the capture must cover
+// every physical internal frame (P) on top of skip + depth. P cannot be known before the
+// frames are resolved, so these are upper bounds of P. Optimization only removes physical
+// frames (inlining, tail calls) and never adds any, so P is bounded by the call graph:
+//   getCalledGLfunctionName: only called from callbacks::autoLabelGLObjects,
+//     callbacks::autoPostInspcector (both via fullPostCallback) and fullPostCallback itself:
+//     max P = 4 (this, autoLabel/autoPost, fullPostCallback, glad wrapper). If exceeded,
+//     every captured frame is internal and the result is "unknown source location".
+//   printStackTrace / stringStackTrace: max P = 6, from a GL error inside a GL call that a
+//     callback makes itself (this, checkGLErrorPostCallback, glad wrapper, autoPost/autoLabel,
+//     fullPostCallback, glad wrapper). If exceeded, the trace only gets shorter.
+// Every resolved frame costs (tens to 100+ us), so no extra margin is added; a deeper
+// call path must raise these. gdm_benchmarks' stacktrace --verify checks P <= K per path.
+constexpr std::size_t kInternalScanDepthGetCalled = 4;
+constexpr std::size_t kInternalScanDepthPrint = 6;
 
 // Drops the leading run of internal frames, then `extraSkip` more, and keeps at most
 // `depth` frames. `trace` must have been captured inside one of the public functions
@@ -129,9 +147,9 @@ bool keepCallerFrames(cpptrace::stacktrace& trace, int extraSkip, int depth) {
 }
 
 // Frames to capture: the internal ones + what the caller asked to skip + what it wants.
-std::size_t captureDepth(int skip, int depth) {
-    return kInternalScanDepth + static_cast<std::size_t>(std::max(skip, 0))
-                              + static_cast<std::size_t>(std::max(depth, 0));
+std::size_t captureDepth(std::size_t internalScanDepth, int skip, int depth) {
+    return internalScanDepth + static_cast<std::size_t>(std::max(skip, 0))
+                             + static_cast<std::size_t>(std::max(depth, 0));
 }
 
 } // namespace
@@ -147,7 +165,7 @@ bool colorEnabled(std::ostream& out) {
 void printStackTrace(std::ostream& out, std::string header, int skip, int depth, bool snippets,
                      int snippet_context, ColorMode color) {
     const bool useColor = resolveColor(color, out);
-    cpptrace::stacktrace trace = cpptrace::stacktrace::current(0, captureDepth(skip, depth));
+    cpptrace::stacktrace trace = cpptrace::stacktrace::current(0, captureDepth(kInternalScanDepthPrint, skip, depth));
     if (!keepCallerFrames(trace, skip, depth)) {
         out << "[glutil] no symbols available: internal frames cannot be skipped, raw trace follows\n";
     }
@@ -167,7 +185,7 @@ std::string stringStackTrace(std::string header, int skip, int depth, bool snipp
                              int snippet_context, ColorMode color) {
     const bool useColor = (color == ColorMode::Always) || (color == ColorMode::Auto && colorForced());
     std::ostringstream ss;
-    cpptrace::stacktrace trace = cpptrace::stacktrace::current(0, captureDepth(skip, depth));
+    cpptrace::stacktrace trace = cpptrace::stacktrace::current(0, captureDepth(kInternalScanDepthPrint, skip, depth));
     if (!keepCallerFrames(trace, skip, depth)) {
         ss << "[glutil] no symbols available: internal frames cannot be skipped, raw trace follows\n";
     }
@@ -185,7 +203,7 @@ std::string stringStackTrace(std::string header, int skip, int depth, bool snipp
 }
 
 std::string getCalledGLfunctionName(int skip) {
-    cpptrace::stacktrace trace = cpptrace::stacktrace::current(0, captureDepth(skip, 1));
+    cpptrace::stacktrace trace = cpptrace::stacktrace::current(0, captureDepth(kInternalScanDepthGetCalled, skip, 1));
     // No symbols means no file/line either, so there is nothing to report.
     if (!keepCallerFrames(trace, skip, 1) || trace.frames.empty()) return "unknown source location";
 

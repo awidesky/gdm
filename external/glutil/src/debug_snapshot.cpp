@@ -114,7 +114,12 @@ public:
     ~SnapshotQueue() {
         if (!m_state)
             return;
-        m_state->done.store(true, std::memory_order_release);
+        {
+            // Publish under the mutex the worker waits on, or the wakeup can be lost
+            // between its predicate check and its sleep (worker never finishes ,wait() hangs).
+            std::lock_guard<std::mutex> lock(m_state->cvMutex);
+            m_state->done.store(true, std::memory_order_release);
+        }
         m_state->cv.notify_one();
     }
 
@@ -134,6 +139,7 @@ private:
         SnapshotQueueNode* node = new SnapshotQueueNode(std::move(msg));
         SnapshotQueueNode* prev = m_state->tail.exchange(node, std::memory_order_acq_rel);
         prev->next.store(node, std::memory_order_release);
+        { std::lock_guard<std::mutex> lock(m_state->cvMutex); } // see ~SnapshotQueue: no lost wakeup
         m_state->cv.notify_one();
     }
 
@@ -148,7 +154,11 @@ private:
                     state->out->flush();
                     state->head.store(nullptr, std::memory_order_relaxed);
                     delete head;
-                    state->finished.store(true, std::memory_order_release);
+                    {
+                        // Same lost-wakeup rule for SnapshotAsyncHandle::wait().
+                        std::lock_guard<std::mutex> lock(state->finishedMutex);
+                        state->finished.store(true, std::memory_order_release);
+                    }
                     state->finishedCv.notify_all();
                     break;
                 }
