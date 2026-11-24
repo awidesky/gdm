@@ -9,8 +9,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 #include <regex>
 
 #include <cstdio>    // FILE, stdout, stderr, fileno
@@ -84,6 +87,23 @@ bool resolveColor(ColorMode mode, std::ostream& out) {
     return f && isTerminal(const_cast<FILE*>(f));
 }
 
+// True when path names glutil's src/<file> (separator-insensitive suffix match, so it
+// works for "/.../external/glutil/src/x.cpp" as well as "C:\\...\\glutil\\src\\x.cpp").
+// A user file that merely has the same name (e.g. their own debug_callback.cpp) does not match.
+bool isGlutilSource(std::string_view path, std::string_view file) {
+    const std::string_view parts[] = {file, "src", "glutil"};
+    std::size_t end = path.size();
+    for (std::string_view part : parts) {
+        if (end < part.size()) return false;
+        const std::size_t begin = end - part.size();
+        if (path.substr(begin, part.size()) != part) return false;
+        if (part == "glutil") return begin == 0 || path[begin - 1] == '/' || path[begin - 1] == '\\';
+        if (begin == 0 || (path[begin - 1] != '/' && path[begin - 1] != '\\')) return false;
+        end = begin - 1;
+    }
+    return false;
+}
+
 // A frame belongs to the GL debug-callback machinery when its function is one of
 // these. Matching on the symbol name (prefix) instead of counting frames keeps this
 // correct under optimization: an inlined callee still gets its own (inline) frame
@@ -106,6 +126,12 @@ bool isInternalFrame(const cpptrace::stacktrace_frame& frame) {
     const std::string_view symbol = frame.symbol;
     for (std::string_view prefix : kPrefixes)
         if (symbol.substr(0, prefix.size()) == prefix) return true;
+    // The GL-callback functions are static functions of debug_callback.cpp. Clang names
+    // them "glutil::debug::callbacks::fullPostCallback(...)", but GCC emits no qualified
+    // (linkage) name for internal-linkage functions, so with MinGW cpptrace reports a bare
+    // "fullPostCallback". Match those frames by their source file, which every toolchain
+    // reports the same way (needs line info, as getCalledGLfunctionName does anyway).
+    if (isGlutilSource(frame.filename, "debug_callback.cpp")) return true;
     return false;
 }
 
@@ -126,11 +152,11 @@ bool isInternalFrame(const cpptrace::stacktrace_frame& frame) {
 constexpr std::size_t kInternalScanDepthGetCalled = 4;
 constexpr std::size_t kInternalScanDepthPrint = 6;
 
-// Drops the leading run of internal frames, then `extraSkip` more, and keeps at most
-// `depth` frames. `trace` must have been captured inside one of the public functions
+// Drops the leading run of internal frames, then extraSkip more, and keeps at most
+// depth frames. trace must have been captured inside one of the public functions
 // below (never inside a helper), so its top frame is always an internal one.
 // Returns false when that top frame is not recognized: the binary carries no usable
-// symbols, nothing can be classified, and `trace` is left untouched.
+// symbols, nothing can be classified, and trace is left untouched.
 bool keepCallerFrames(cpptrace::stacktrace& trace, int extraSkip, int depth) {
     auto& frames = trace.frames;
     if (frames.empty() || !isInternalFrame(frames.front())) return false;
@@ -150,6 +176,65 @@ bool keepCallerFrames(cpptrace::stacktrace& trace, int extraSkip, int depth) {
 std::size_t captureDepth(std::size_t internalScanDepth, int skip, int depth) {
     return internalScanDepth + static_cast<std::size_t>(std::max(skip, 0))
                              + static_cast<std::size_t>(std::max(depth, 0));
+}
+
+// getCalledGLfunctionName() result cache.
+// Key: skip + the raw return addresses of the frames getCalledGLfunctionName captures
+// (itself, the callbacks, glad's wrapper, the user's GL call site). Same addresses means
+// the same call instructions, so they always resolve to the same result. On a hit nothing
+// is resolved (no symbol / DWARF / snippet work); only the raw unwind (< 1 us) is paid.
+// One entry per distinct call path (bounded by the program's code); never evicted.
+using CallSiteKey = std::vector<cpptrace::frame_ptr>;
+struct CallSiteKeyHash {
+    std::size_t operator()(const CallSiteKey& key) const noexcept {
+        std::size_t h = static_cast<std::size_t>(14695981039346656037ull); // FNV-1a
+        for (cpptrace::frame_ptr p : key) {
+            h ^= static_cast<std::size_t>(p);
+            h *= static_cast<std::size_t>(1099511628211ull);
+        }
+        return h;
+    }
+};
+struct CallSiteCache {
+    std::mutex mutex;
+    std::unordered_map<CallSiteKey, std::string, CallSiteKeyHash> map;
+};
+// Intentionally leaked, so GL calls made from static destructors still find it.
+CallSiteCache& callSiteCache() {
+    static CallSiteCache* cache = new CallSiteCache();
+    return *cache;
+}
+
+// Resolved trace -> "file:line -> code" (the former body of getCalledGLfunctionName).
+std::string describeCallSite(cpptrace::stacktrace& trace, int skip) {
+    // No symbols means no file/line either, so there is nothing to report.
+    if (!keepCallerFrames(trace, skip, 1) || trace.frames.empty()) return "unknown source location";
+
+    const cpptrace::stacktrace_frame& frame = trace.frames.front();
+    if (!frame.line.has_value() || frame.filename.empty()) return "unknown source location";
+
+    // get_snippet returns "       > 39: glBufferData(GL_ARRAY_BUFFER, ...);"
+    // or "" when the source file is not available (e.g. artifact run on another machine)
+    std::string code;
+    std::string snippet = cpptrace::get_snippet(frame.filename, frame.line.value(), 0, false);
+    std::size_t marker = snippet.find('>');
+    if (marker != std::string::npos) {
+        std::size_t colon = snippet.find(':', marker);
+        if (colon != std::string::npos) {
+            code = snippet.substr(colon + 1);
+            const char* ws = " \t\r\n";
+            std::size_t begin = code.find_first_not_of(ws);
+            std::size_t end = code.find_last_not_of(ws);
+            if (begin == std::string::npos) {
+                code.clear();
+            } else {
+                code = code.substr(begin, end - begin + 1);
+            }
+        }
+    }
+
+    std::string location = cpptrace::basename(frame.filename) + ":" + std::to_string(frame.line.value());
+    return code.empty() ? location : location + " -> " + code;
 }
 
 } // namespace
@@ -203,35 +288,28 @@ std::string stringStackTrace(std::string header, int skip, int depth, bool snipp
 }
 
 std::string getCalledGLfunctionName(int skip) {
-    cpptrace::stacktrace trace = cpptrace::stacktrace::current(0, captureDepth(kInternalScanDepthGetCalled, skip, 1));
-    // No symbols means no file/line either, so there is nothing to report.
-    if (!keepCallerFrames(trace, skip, 1) || trace.frames.empty()) return "unknown source location";
+    // Unwind only: return addresses, no symbol resolution. Must stay in this function's
+    // body so that frame 0 is getCalledGLfunctionName itself (the same frames as before).
+    cpptrace::raw_trace raw = cpptrace::generate_raw_trace(0, captureDepth(kInternalScanDepthGetCalled, skip, 1));
+    CallSiteKey key;
+    key.reserve(raw.frames.size() + 1);
+    key.push_back(static_cast<cpptrace::frame_ptr>(skip));
+    key.insert(key.end(), raw.frames.begin(), raw.frames.end());
 
-    const cpptrace::stacktrace_frame& frame = trace.frames.front();
-    if (!frame.line.has_value() || frame.filename.empty()) return "unknown source location";
-
-    // get_snippet returns "       > 39: glBufferData(GL_ARRAY_BUFFER, ...);"
-    // or "" when the source file is not available (e.g. artifact run on another machine)
-    std::string code;
-    std::string snippet = cpptrace::get_snippet(frame.filename, frame.line.value(), 0, false);
-    std::size_t marker = snippet.find('>');
-    if (marker != std::string::npos) {
-        std::size_t colon = snippet.find(':', marker);
-        if (colon != std::string::npos) {
-            code = snippet.substr(colon + 1);
-            const char* ws = " \t\r\n";
-            std::size_t begin = code.find_first_not_of(ws);
-            std::size_t end = code.find_last_not_of(ws);
-            if (begin == std::string::npos) {
-                code.clear();
-            } else {
-                code = code.substr(begin, end - begin + 1);
-            }
-        }
+    CallSiteCache& cache = callSiteCache();
+    {
+        std::lock_guard<std::mutex> lock(cache.mutex);
+        if (auto it = cache.map.find(key); it != cache.map.end()) return it->second; // hit
     }
-
-    std::string location = cpptrace::basename(frame.filename) + ":" + std::to_string(frame.line.value());
-    return code.empty() ? location : location + " -> " + code;
+    // Miss: resolve exactly the captured frames (the same work as without the cache),
+    // outside the lock. Two threads missing at once both resolve; emplace keeps one.
+    cpptrace::stacktrace trace = raw.resolve();
+    std::string result = describeCallSite(trace, skip);
+    {
+        std::lock_guard<std::mutex> lock(cache.mutex);
+        cache.map.emplace(std::move(key), result);
+    }
+    return result;
 }
 } // namespace glutil::debug
 #endif
