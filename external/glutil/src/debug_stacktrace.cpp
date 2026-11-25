@@ -34,8 +34,9 @@ constexpr const char* kForce   = "FORCE_COLOR";   // force-color.org informal st
 constexpr const char* kNoColor = "NO_COLOR";      // no-color.org informal standard
 
 // Cross-platform safe getenv wrapper
+// _dupenv_s only with MSVC (it silences C4996 there).
 const char* safe_getenv(const char* name) {
-#ifdef _WIN32
+#ifdef _MSC_VER
     size_t len = 0;
     char* buf = nullptr;
     if (_dupenv_s(&buf, &len, name) == 0 && buf) {
