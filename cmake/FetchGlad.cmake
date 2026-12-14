@@ -177,65 +177,79 @@ function(gdm_fetch_glad)
     endif()
   endforeach()
 
-  # Time the curl POST request to gen.glad.sh
-  string(TIMESTAMP _start_time "%s" UTC)
-
-  execute_process(
-    COMMAND "${CURL_EXECUTABLE}" --config "${CURL_CFG_PATH}"
-    OUTPUT_VARIABLE HTTP_OUT
-    ERROR_VARIABLE HTTP_ERR
-    RESULT_VARIABLE CURL_RES
-  )
-
-  string(TIMESTAMP _end_time "%s" UTC)
-  math(EXPR _elapsed_time "${_end_time} - ${_start_time}")
-  message(STATUS "[${PROJECT_NAME}] curl POST to gen.glad.sh completed in ${_elapsed_time}s")
-
-  if(NOT CURL_RES EQUAL 0)
-    message(FATAL_ERROR
-      "[${PROJECT_NAME}] gdm_fetch_glad: curl POST to gen.glad.sh failed (code ${CURL_RES}).\n"
-      "curl stderr:\n${HTTP_ERR}\n"
-      "curl/stdout(response):\n${HTTP_OUT}\n"
-      "curl config path:\n${CURL_CFG_PATH}"
-    )
-  endif()
-
-  string(REGEX MATCH "[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[ \t]*([^\r\n]+)" _loc "${HTTP_OUT}")
-  set(location "${CMAKE_MATCH_1}")
-
-  if(NOT location OR location STREQUAL "/")
-    message(FATAL_ERROR
-      "[${PROJECT_NAME}] gdm_fetch_glad: Could not extract Location header from gen.glad.sh response.\n"
-      "curl/stdout(response):\n${HTTP_OUT}\n"
-      "curl stderr:\n${HTTP_ERR}\n"
-      "curl config path:\n${CURL_CFG_PATH}"
-    )
-  endif()
-
-  string(STRIP "${location}" location)
-  string(REGEX REPLACE "/$" "" location "${location}")
-
-  set(zip_url "${location}/glad.zip")
-  if(NOT zip_url MATCHES "^http")
-    set(zip_url "https://gen.glad.sh${zip_url}")
-  endif()
-
-  message(STATUS "[${PROJECT_NAME}] Downloading ${zip_url}")
-  message(STATUS "[${PROJECT_NAME}]   into ${_fg_out_dir}")
-
-  # Download
   set(_zip_path "${CMAKE_BINARY_DIR}/_gdm_downloads/${_cfg_tag}_glad.zip")
-  string(TIMESTAMP _fetch_start_time "%s" UTC)
-  file(DOWNLOAD "${zip_url}" "${_zip_path}"
-    STATUS _dl_status
-    TLS_VERIFY ${GDM_TLS_VERIFY}
-  )
-  list(GET _dl_status 0 _dl_code)
-  if(NOT _dl_code EQUAL 0)
-    file(REMOVE "${_zip_path}")
-    list(GET _dl_status 1 _dl_msg)
-    message(FATAL_ERROR "[${PROJECT_NAME}] gdm_fetch_glad: Failed to download glad.zip: ${_dl_msg}\nURL=${zip_url}")
+  set(_glad_download_ok FALSE)
+  foreach(_attempt RANGE 1 3)
+    # Generate a fresh temporary URL for each attempt: gen.glad.sh can return
+    # a URL whose ZIP is temporarily unavailable even when generation succeeds.
+    string(TIMESTAMP _start_time "%s" UTC)
+    execute_process(
+      COMMAND "${CURL_EXECUTABLE}" --config "${CURL_CFG_PATH}"
+      OUTPUT_VARIABLE HTTP_OUT
+      ERROR_VARIABLE HTTP_ERR
+      RESULT_VARIABLE CURL_RES
+    )
+    string(TIMESTAMP _end_time "%s" UTC)
+    math(EXPR _elapsed_time "${_end_time} - ${_start_time}")
+    message(STATUS "[${PROJECT_NAME}] curl POST to gen.glad.sh completed in ${_elapsed_time}s")
+
+    if(NOT CURL_RES EQUAL 0)
+      string(CONCAT _glad_fetch_error
+        "curl POST to gen.glad.sh failed (code ${CURL_RES}).\n"
+        "curl stderr:\n${HTTP_ERR}\n"
+        "curl/stdout(response):\n${HTTP_OUT}\n"
+        "curl config path:\n${CURL_CFG_PATH}"
+      )
+    else()
+      unset(location)
+      string(REGEX MATCH "[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[ \t]*([^\r\n]+)" _loc "${HTTP_OUT}")
+      set(location "${CMAKE_MATCH_1}")
+
+      if(NOT location OR location STREQUAL "/")
+        string(CONCAT _glad_fetch_error
+          "Could not extract Location header from gen.glad.sh response.\n"
+          "curl/stdout(response):\n${HTTP_OUT}\n"
+          "curl stderr:\n${HTTP_ERR}\n"
+          "curl config path:\n${CURL_CFG_PATH}"
+        )
+      else()
+        string(STRIP "${location}" location)
+        string(REGEX REPLACE "/$" "" location "${location}")
+
+        set(zip_url "${location}/glad.zip")
+        if(NOT zip_url MATCHES "^http")
+          set(zip_url "https://gen.glad.sh${zip_url}")
+        endif()
+
+        message(STATUS "[${PROJECT_NAME}] Downloading ${zip_url}")
+        message(STATUS "[${PROJECT_NAME}]   into ${_fg_out_dir}")
+        file(DOWNLOAD "${zip_url}" "${_zip_path}"
+          STATUS _dl_status
+          TLS_VERIFY ${GDM_TLS_VERIFY}
+        )
+        list(GET _dl_status 0 _dl_code)
+        if(_dl_code EQUAL 0)
+          set(_glad_download_ok TRUE)
+          break()
+        endif()
+
+        file(REMOVE "${_zip_path}")
+        list(GET _dl_status 1 _dl_msg)
+        set(_glad_fetch_error "Failed to download glad.zip: ${_dl_msg}\nURL=${zip_url}")
+      endif()
+    endif()
+
+    if(_attempt LESS 3)
+      message(STATUS "[${PROJECT_NAME}] GLAD generation/download failed; retrying (${_attempt}/3)")
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 2)
+    endif()
+  endforeach()
+
+  if(NOT _glad_download_ok)
+    message(FATAL_ERROR "[${PROJECT_NAME}] gdm_fetch_glad: ${_glad_fetch_error}")
   endif()
+
+  string(TIMESTAMP _fetch_start_time "%s" UTC)
 
   # Extract into a staging dir first, then atomically rename into the final slot.
   # This prevents a crashed/interrupted configure from leaving a partial glad directory
