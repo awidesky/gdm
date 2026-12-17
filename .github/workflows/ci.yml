@@ -333,6 +333,10 @@ jobs:
           # the installed GLEW cannot be used - does find_package(X11 REQUIRED) and
           # links X11::X11/Xext; a missing libxext-dev is what "Target libglew_static
           # links to X11::Xext but the target was not found" means.
+          # The image's package index can name versions the archive has already
+          # superseded and deleted (2026-12: libgl1-mesa-dev 26.0.8-1ubuntu0.3 -> 404),
+          # so refresh it first, as the fetch job does.
+          sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgl1-mesa-dev libglu1-mesa-dev \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \

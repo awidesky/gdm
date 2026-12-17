@@ -1,3 +1,15 @@
+// pathToUtf8() below calls WideCharToMultiByte.
+// Include <windows.h> here rather than relying on tiny_obj_loader.h to pull it in.
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #define TINYOBJLOADER_IMPLEMENTATION
 #include <tiny_obj_loader.h>
 
