@@ -213,49 +213,12 @@ jobs:
           gdm_collect_warnings build-b-glew-glad.log
           gdm_run_example b-glew-glad
 
-      # Run glutil tests on Linux (with xvfb-run)
-      - name: Run glutil tests (Linux)
-        if: runner.os == 'Linux'
-        env:
-          GDM_BUILD_TESTS: ON
-        run: |
-          cd b-default-debug
-          xvfb-run -a ctest -V -R "PathResolveTest|ModelLoaderTest|ShaderTest|EncodingCheckBenchmark"
-
-      # Run glutil tests on Windows (with Mesa llvmpipe)
-      - name: Run glutil tests (Windows)
-        if: runner.os == 'Windows'
-        env:
-          GDM_BUILD_TESTS: ON
-        shell: pwsh
-        run: |
-          cd b-default-debug
-          # Copy Mesa llvmpipe DLLs next to test executables for software OpenGL
-          $mesaDllDir = $env:MESA_DLL_DIR
-          if (Test-Path $mesaDllDir) {
-            $dlls = Get-ChildItem "$mesaDllDir\*.dll"
-            # Copy to build root (where ctest runs from)
-            $dlls | ForEach-Object { Copy-Item $_.FullName -Destination "." -Force }
-            # Also copy to test executable directories
-            $testDirs = @(
-              "external/glutil/Debug",
-              "examples/Debug"
-            )
-            foreach ($dir in $testDirs) {
-              if (Test-Path $dir) {
-                $dlls | ForEach-Object { Copy-Item $_.FullName -Destination $dir -Force }
-              }
-            }
-            Write-Host "Copied Mesa DLLs to build and test directories"
-          } else {
-            Write-Warning "MESA_DLL_DIR not found: $mesaDllDir"
-          }
-          $env:GALLIUM_DRIVER = "llvmpipe"
-          ctest -C Debug -V -R "PathResolveTest|ModelLoaderTest|ShaderTest|EncodingCheckBenchmark"
-
       # Verifies that every target of the default build produced an executable
       # and stages them with their assets; the Debug payload keeps symbols, the
-      # Release payload is stripped.
+      # Release payload is stripped. It runs before the glutil tests on purpose:
+      # on Windows they copy Mesa's opengl32.dll into b-default-debug, and
+      # package.py ships every DLL of the build tree - next to the executables
+      # that DLL would replace the user's GPU driver with a software renderer.
       - name: package
         shell: bash
         run: |
@@ -290,6 +253,60 @@ jobs:
           path: ${{ env.WARNINGS_FILE }}
           retention-days: 14
           if-no-files-found: ignore
+
+      # Run glutil tests on Linux (with xvfb-run)
+      - name: Run glutil tests (Linux)
+        if: runner.os == 'Linux'
+        env:
+          GDM_BUILD_TESTS: ON
+        run: |
+          cd b-default-debug
+          xvfb-run -a ctest -V -R "PathResolveTest|ModelLoaderTest|EncodingCheckBenchmark"
+          # ShaderTest counts a GL context it cannot get as SKIP, which passes, so each
+          # path is required. Mesa always returns 4.6; capping it reaches the 3.3 path.
+          set -o pipefail
+          xvfb-run -a ctest -V -R "^ShaderTest$" | tee shadertest.log
+          grep -q "\[Context 4.2\] OK" shadertest.log
+          MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 xvfb-run -a ctest -V -R "^ShaderTest$" | tee shadertest.log
+          grep -q "\[Context 3.3\] OK" shadertest.log
+
+      # Run glutil tests on Windows (with Mesa llvmpipe)
+      - name: Run glutil tests (Windows)
+        if: runner.os == 'Windows'
+        env:
+          GDM_BUILD_TESTS: ON
+        shell: pwsh
+        run: |
+          cd b-default-debug
+          # Copy Mesa llvmpipe DLLs next to test executables for software OpenGL
+          $mesaDllDir = $env:MESA_DLL_DIR
+          if (Test-Path $mesaDllDir) {
+            $dlls = Get-ChildItem "$mesaDllDir\*.dll"
+            # Copy to build root (where ctest runs from)
+            $dlls | ForEach-Object { Copy-Item $_.FullName -Destination "." -Force }
+            # Also copy to test executable directories
+            $testDirs = @(
+              "external/glutil/Debug",
+              "examples/Debug"
+            )
+            foreach ($dir in $testDirs) {
+              if (Test-Path $dir) {
+                $dlls | ForEach-Object { Copy-Item $_.FullName -Destination $dir -Force }
+              }
+            }
+            Write-Host "Copied Mesa DLLs to build and test directories"
+          } else {
+            Write-Warning "MESA_DLL_DIR not found: $mesaDllDir"
+          }
+          $env:GALLIUM_DRIVER = "llvmpipe"
+          ctest -C Debug -V -R "PathResolveTest|ModelLoaderTest|EncodingCheckBenchmark"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # ShaderTest: each GL path is required, as on Linux.
+          ctest -C Debug -V -R "^ShaderTest$" | Tee-Object -Variable out
+          if ($LASTEXITCODE -ne 0 -or -not ($out -match '\[Context 4\.2\] OK')) { exit 1 }
+          $env:MESA_GL_VERSION_OVERRIDE = "3.3"; $env:MESA_GLSL_VERSION_OVERRIDE = "330"
+          ctest -C Debug -V -R "^ShaderTest$" | Tee-Object -Variable out
+          if ($LASTEXITCODE -ne 0 -or -not ($out -match '\[Context 3\.3\] OK')) { exit 1 }
 
   installed:
     name: installed dependencies (${{ matrix.os }})
