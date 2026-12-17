@@ -46,7 +46,6 @@ if (GDM_BUILD_TESTS)
 endif()
 
 message(STATUS "[GDM] Version: ${PROJECT_VERSION}")
-message(STATUS "[GDM] GDM_EXTERNAL_DIR: ${GDM_EXTERNAL_DIR}")
 
 # Dependency providers
 set(GDM_WINDOW_BACKEND "glfw" CACHE STRING
@@ -66,6 +65,7 @@ set(GDM_EXTERNAL_DIR "${CMAKE_SOURCE_DIR}/external" CACHE PATH
     "Directory where GDM external dependencies are stored"
 )
 file(MAKE_DIRECTORY "${GDM_EXTERNAL_DIR}")
+message(STATUS "[GDM] GDM_EXTERNAL_DIR: ${GDM_EXTERNAL_DIR}")
 
 # For dependencies
 include(FetchContent)
