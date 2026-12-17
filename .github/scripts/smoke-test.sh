@@ -12,8 +12,8 @@
 # themselves (glutil's exampleAssetDir()/testAssetDir()), so running them from
 # anywhere else is the one thing that can make them fail.
 #
-# Two of them are not windows: glutil_pathResolveTest and
-# glutil_encodingCheckBenchMark print a report and exit on their own.
+# Three of them are not windows: glutil_pathResolveTest, glutil_modelLoaderTest
+# and glutil_encodingCheckBenchMark print a report and exit on their own.
 #
 # Output is never redirected in either mode, so each executable's output lands in
 # this console as it produces it. At the end the script waits for Enter, so that

@@ -323,7 +323,38 @@ endfunction()
 # Utility Functions
 # -----------------------
 
-# gdm_fetch_files(NAME TAG REPOSITORY <url> FILES <file>... OUT_DIR <var>)
+# _gdm_fetch_files_cached(<out_var> <files_var> <hashes_var> <report>)
+#
+# Sets <out_var> to TRUE when every path in the list <files_var> exists and,
+# when the list <hashes_var> is not empty, matches the SHA-256 at the same position.
+# With <report> TRUE, a file that exists but does not match is named in a warning.
+function(_gdm_fetch_files_cached out_var files_var hashes_var report)
+    set(_ok TRUE)
+    set(_index 0)
+    foreach(_path IN LISTS ${files_var})
+        if (NOT EXISTS "${_path}")
+            set(_ok FALSE)
+        elseif (${hashes_var})
+            list(GET ${hashes_var} ${_index} _expected)
+            string(TOLOWER "${_expected}" _expected)
+            file(SHA256 "${_path}" _actual)
+            if (NOT _actual STREQUAL _expected)
+                set(_ok FALSE)
+                if (report)
+                    message(WARNING
+                        "[${PROJECT_NAME}] Cached ${_path} does not match its pinned SHA256 "
+                        "(expected ${_expected}, found ${_actual}); downloading it again."
+                    )
+                endif()
+            endif()
+        endif()
+        math(EXPR _index "${_index} + 1")
+    endforeach()
+    set(${out_var} ${_ok} PARENT_SCOPE)
+endfunction()
+
+# gdm_fetch_files(NAME TAG REPOSITORY <url> FILES <file>... OUT_DIR <var>
+#                 [SHA256 <hash>...])
 #
 # Downloads one or more files from a GitHub repository (raw.githubusercontent.com)
 # into ${GDM_EXTERNAL_DIR}/<name>-<tag>/, keyed by (name, tag).
@@ -333,8 +364,14 @@ endfunction()
 # TAG may be a branch, tag, or commit hash; 40-char commit hashes are shortened
 # to 7 characters (git short-hash style) for the on-disk directory name.
 #
+# SHA256 (optional) gives one hash per entry of FILES, in the same order.
+# A commit hash pins what the repository serves, but nothing checks that the bytes
+# that arrived - or the copy cached in GDM_EXTERNAL_DIR since - are those bytes.
+# With SHA256, a download that does not match is rejected, and a cached file that
+# no longer matches is fetched again instead of being used.
+#
 # On success, sets OUT_DIR to the fetched directory.
-# If all requested files already exist, returns immediately.
+# If all requested files already exist(and match SHA256, if given), returns immediately.
 function(gdm_fetch_files)
     set(options)
     set(oneValueArgs
@@ -345,6 +382,7 @@ function(gdm_fetch_files)
     )
     set(multiValueArgs
         FILES
+        SHA256
     )
 
     cmake_parse_arguments(FF
@@ -379,13 +417,26 @@ function(gdm_fetch_files)
         list(APPEND _ff_dst_files "${_ff_dir}/${_ff_filename}")
     endforeach()
 
-    # Every requested file must be present to reuse the cached directory.
-    set(_ff_all_exist TRUE)
-    foreach(_ff_dst IN LISTS _ff_dst_files)
-        if (NOT EXISTS "${_ff_dst}")
-            set(_ff_all_exist FALSE)
+    list(LENGTH FF_FILES _ff_file_count)
+    list(LENGTH FF_SHA256 _ff_hash_count)
+    if (_ff_hash_count GREATER 0 AND NOT _ff_hash_count EQUAL _ff_file_count)
+        message(FATAL_ERROR
+            "[${PROJECT_NAME}] gdm_fetch_files(${FF_NAME}): SHA256 needs one hash per "
+            "entry of FILES (${_ff_file_count} files, ${_ff_hash_count} hashes)"
+        )
+    endif()
+    foreach(_ff_hash IN LISTS FF_SHA256)
+        string(LENGTH "${_ff_hash}" _ff_hash_len)
+        if (NOT _ff_hash_len EQUAL 64 OR NOT _ff_hash MATCHES "^[0-9a-fA-F]+$")
+            message(FATAL_ERROR
+                "[${PROJECT_NAME}] gdm_fetch_files(${FF_NAME}): '${_ff_hash}' is not a SHA-256 hash"
+            )
         endif()
     endforeach()
+
+    # Every requested file must be present - and match its hash, if one was given -
+    # to reuse the cached directory. A mismatch is reported once, outside the lock.
+    _gdm_fetch_files_cached(_ff_all_exist _ff_dst_files FF_SHA256 TRUE)
 
     if (_ff_all_exist)
         message(STATUS "[${PROJECT_NAME}] Found external files ${FF_NAME} ${_ff_tag_dir}")
@@ -397,12 +448,7 @@ function(gdm_fetch_files)
     gdm_lock_guard("${GDM_EXTERNAL_DIR}/.gdm.lock")
 
     # Re-check inside the lock (another process may have completed the download).
-    set(_ff_all_exist TRUE)
-    foreach(_ff_dst IN LISTS _ff_dst_files)
-        if (NOT EXISTS "${_ff_dst}")
-            set(_ff_all_exist FALSE)
-        endif()
-    endforeach()
+    _gdm_fetch_files_cached(_ff_all_exist _ff_dst_files FF_SHA256 FALSE)
     if (_ff_all_exist)
         message(STATUS "[${PROJECT_NAME}] Found external files ${FF_NAME} ${_ff_tag_dir} after sync")
         set(${FF_OUT_DIR} "${_ff_dir}" PARENT_SCOPE)
@@ -419,6 +465,7 @@ function(gdm_fetch_files)
 
     message(STATUS "[${PROJECT_NAME}] Fetching files ${FF_NAME} ${FF_TAG}")
 
+    set(_ff_index 0)
     foreach(_ff_file IN LISTS FF_FILES)
         get_filename_component(_ff_filename "${_ff_file}" NAME)
         set(_ff_dst "${_ff_staging_dir}/${_ff_filename}")
@@ -437,6 +484,25 @@ function(gdm_fetch_files)
                 "Reason: ${_dl_msg}"
             )
         endif()
+
+        # Compared here rather than through file(DOWNLOAD EXPECTED_HASH), so a
+        # mismatch can name both hashes and leave nothing behind in the staging dir.
+        if (_ff_hash_count GREATER 0)
+            list(GET FF_SHA256 ${_ff_index} _ff_expected)
+            file(SHA256 "${_ff_dst}" _ff_actual)
+            string(TOLOWER "${_ff_expected}" _ff_expected)
+            if (NOT _ff_actual STREQUAL _ff_expected)
+                file(REMOVE_RECURSE "${_ff_staging_dir}")
+                message(FATAL_ERROR
+                    "[${PROJECT_NAME}] Downloaded file ${_ff_file} (${FF_NAME} ${FF_TAG}) "
+                    "does not match its pinned SHA256:\n"
+                    "URL: ${_ff_root}/${_ff_file}\n"
+                    "Expected: ${_ff_expected}\n"
+                    "Actual:   ${_ff_actual}"
+                )
+            endif()
+        endif()
+        math(EXPR _ff_index "${_ff_index} + 1")
     endforeach()
 
     # Replace any partial/old directory and move the staging dir into place

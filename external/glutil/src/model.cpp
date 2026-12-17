@@ -11,6 +11,11 @@
 #endif
 
 #define TINYOBJLOADER_IMPLEMENTATION
+// Rename tinyobj's namespace, so the loader compiled into glutil stays private to
+// it: an app that compiles tinyobjloader itself would otherwise fail to link
+// (duplicate symbols), and one that links a shared libtinyobjloader of another
+// version would have the two merged silently, with differing struct layouts.
+#define tinyobj glutil_tinyobj
 #include <tiny_obj_loader.h>
 
 #include <glutil/path.hpp>
@@ -32,6 +37,15 @@ template <size_t Stride> static float safeGet(const std::vector<float>& arr, int
     const auto base = static_cast<size_t>(Stride * static_cast<size_t>(idx) + static_cast<size_t>(component));
     return (base < arr.size()) ? arr[base] : 0.0f;
 }
+// OBJ/MTL files name other files in UTF-8. u8path() is deprecated in C++20, and
+// a char8_t string is what C++20 takes instead.
+static std::filesystem::path pathFromUtf8(const std::string& utf8) {
+#if defined(__cpp_char8_t)
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+#else
+    return std::filesystem::u8path(utf8);
+#endif
+}
 static std::string pathToUtf8(const std::filesystem::path& path) {
 #ifdef _WIN32
     const std::wstring ws = path.native();
@@ -47,7 +61,7 @@ static std::string pathToUtf8(const std::filesystem::path& path) {
 #endif
 }
 
-ModelData ModelLoader::loadOBJ(const std::filesystem::path& path, bool deduplicate) {
+static ModelData loadOBJUnchecked(const std::filesystem::path& path, bool deduplicate) {
     // tiny_obj_loader.h defines these static helpers, but nothing calls them.
     // -Wall/-Wextra reports them as -Wunused-function, MSVC /W4 as C4505.
     (void)&tinyobj::parseRawTriple;
@@ -136,11 +150,16 @@ ModelData ModelLoader::loadOBJ(const std::filesystem::path& path, bool deduplica
 
         if (firstDiffuseMatId >= 0) {
             const std::string& kd = materials[static_cast<size_t>(firstDiffuseMatId)].diffuse_texname;
-            mesh.diffuseTexturePath = (objPath.parent_path() / kd).string();
+            mesh.diffuseTexturePath = (objPath.parent_path() / pathFromUtf8(kd)).string();
         }
 
         const size_t numIdx = shape.mesh.indices.size();
-        mesh.vertices.reserve(numIdx);
+        // With deduplicate, numIdx only bounds the vertex count - for a closed mesh it
+        // is several times too high, and the reserved memory would stay with the
+        // returned mesh - so the vertices grow instead, and the map is sized by the
+        // number of positions in the file.
+        if (!deduplicate)
+            mesh.vertices.reserve(numIdx);
         mesh.indices.reserve(numIdx);
 
         // TODO_later: attrib.colors도 있는 경우?
@@ -157,7 +176,8 @@ ModelData ModelLoader::loadOBJ(const std::filesystem::path& path, bool deduplica
             mix(h, std::hash<float>{}(vert.v));
             return h;
         };
-        std::unordered_map<VertexPNT, unsigned int, decltype(hasher)> map(deduplicate ? numIdx : 0, hasher);
+        std::unordered_map<VertexPNT, unsigned int, decltype(hasher)> map(
+          deduplicate ? std::min(numIdx, attrib.vertices.size() / 3) : 0, hasher);
 
         for (size_t i = 0; i < numIdx; ++i) {
             const tinyobj::index_t& idx = shape.mesh.indices[i];
@@ -191,6 +211,9 @@ ModelData ModelLoader::loadOBJ(const std::filesystem::path& path, bool deduplica
             }
         }
 
+        if (deduplicate)
+            mesh.vertices.shrink_to_fit();
+
         const std::string meshNameForLog = mesh.name.empty() ? "<unnamed>" : mesh.name;
         LOG_INFO() << "[Model] Mesh loaded: name=" << meshNameForLog << ", vertices=" << mesh.vertexCount()
                    << ", indices=" << mesh.indexCount() << ", hasDiffuse=" << (!mesh.diffuseTexturePath.empty());
@@ -220,6 +243,20 @@ ModelData ModelLoader::loadOBJ(const std::filesystem::path& path, bool deduplica
                << ", unnamedMeshes=" << unnamedMeshCount << ", warnings=" << warnLineCount << ")";
 
     return result;
+}
+
+// A model file is input, so a failure to load it must come back as ModelData::error,
+// never as an exception: std::filesystem and path::string() throw (on Windows for a
+// character the ANSI code page cannot hold), and so does an allocation that fails.
+ModelData ModelLoader::loadOBJ(const std::filesystem::path& path, bool deduplicate) {
+    try {
+        return loadOBJUnchecked(path, deduplicate);
+    } catch (const std::exception& e) {
+        ModelData result;
+        result.error = std::string("loadOBJ: ") + e.what();
+        LOG_ERROR() << "[Model] " << result.error;
+        return result;
+    }
 }
 
 static GLMeshData uploadMeshToGL(const MeshData& mesh, std::string baseName) {

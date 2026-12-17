@@ -70,6 +70,7 @@ gdm_fetch_files(
     TAG 013ac3beddff3dbffafd5177e7972067cd2b5083    # v2.30 - stb has no versioned tag
     REPOSITORY https://github.com/nothings/stb
     FILES stb_image.h
+    SHA256 594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3
     OUT_DIR GLUTIL_STB_IMAGE_HEADER_DIR
 )
 
@@ -85,6 +86,7 @@ gdm_fetch_files(
     TAG 71a40e4975939aed3f5237313b7ff55205631e84    # release branch, 2026-03-04 (after v2.0.0rc13)
     REPOSITORY https://github.com/tinyobjloader/tinyobjloader
     FILES tiny_obj_loader.h
+    SHA256 73165cc932bc68e9b0c6e08846a1f5c4ad2be4afe6d84dcd18a85640272f3c92
     OUT_DIR GLUTIL_TINY_OBJ_LOADER_HEADER_DIR
 )
 
@@ -93,6 +95,7 @@ gdm_fetch_files(
     TAG 5560d77b4432843b42282867c3c464e18f685bf3  #v1.2.1
     REPOSITORY https://github.com/septag/dds-ktx
     FILES dds-ktx.h
+    SHA256 f839ad8fba913dfb236808437f400d15a4bb57448fbd6fcbe225e0ff4362d11b
     OUT_DIR GLUTIL_DDSKTX_HEADER_DIR
 )
 
@@ -207,6 +210,12 @@ if (GDM_BUILD_TESTS)
   add_glutil_test(glutil_pathResolveTest
         PathResolveTest
         test/pathResolveTest.cpp
+    )
+
+  # modelLoaderTest loads OBJ files on the CPU only, so it needs no GL context either
+  add_glutil_test(glutil_modelLoaderTest
+        ModelLoaderTest
+        test/modelLoaderTest.cpp
     )
 
   if (GDM_WINDOW_BACKEND STREQUAL "glfw" AND GDM_GL_LOADER STREQUAL "glad" AND GDM_USE_GLM)

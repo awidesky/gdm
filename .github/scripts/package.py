@@ -78,6 +78,10 @@ SKIP_FILENAMES = {".ds_store", "thumbs.db", "build.log"}
 
 PLATFORM_NAMES = {"Windows": "windows", "Darwin": "macos", "Linux": "linux"}
 
+# The notices that the licenses of the third-party code linked into the
+# executables ask binary copies to carry - only those, see the file itself.
+NOTICES_FILE = SCRIPT_DIR / "THIRD_PARTY_NOTICES.txt"
+
 # Shared libraries the payload must not bundle: everything below these prefixes
 # belongs to the OS and every target machine already has it. gdm builds glfw,
 # glew-cmake, glm and cpptrace from source, and static, so this list is normally
@@ -154,9 +158,9 @@ supported extensions - and then draws a triangle until you close the window (Esc
 The glutil examples demonstrate shader/texture/model loading and the debug
 features; the glutil tests check the path and shader-encoding handling.
 
-Every executable opens a window and loops until you close it. Two exceptions:
-glutil_pathResolveTest and glutil_encodingCheckBenchMark print their report and
-exit on their own, without a display.
+Every executable opens a window and loops until you close it. Three exceptions:
+glutil_pathResolveTest, glutil_modelLoaderTest and glutil_encodingCheckBenchMark
+print their report and exit on their own, without a display.
 
 Assets live in the "{assets}/" directory (shaders, textures, models); the
 executables find them next to themselves, which is why they are run from here.
@@ -188,6 +192,8 @@ when this payload was opened by a double-click.
 
 Requirements on the machine that runs these:
 {requirements}
+
+Third-party licenses: THIRD_PARTY_NOTICES.txt.
 """
 
 
@@ -439,6 +445,14 @@ def stage_assets(stage_root: Path, repo_root: Path):
             relax_permissions(target / item.name)
             staged += 1
     return staged
+
+
+def stage_notices(stage_root: Path):
+    """Ship the third-party notices at the payload root."""
+    if not NOTICES_FILE.is_file():
+        raise SystemExit(f"error: {NOTICES_FILE} is missing")
+    shutil.copy2(NOTICES_FILE, stage_root / NOTICES_FILE.name)
+    relax_permissions(stage_root / NOTICES_FILE.name)
 
 
 def dynamic_dependencies(binary):
@@ -764,6 +778,7 @@ def main(argv=None):
     dlls = collect_dlls(build_dir, config)
     lib_dir = stage_root / LIB_DIR_NAME
     assets = stage_assets(stage_root, repo_root)
+    stage_notices(stage_root)
 
     records = []
     for name, _source_dir, exe in found:

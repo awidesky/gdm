@@ -569,6 +569,9 @@ gdm_fetch_files(
     TAG 013ac3beddff3dbffafd5177e7972067cd2b5083   # v2.30; use tag, branch or commit hash.
     REPOSITORY https://github.com/nothings/stb
     FILES stb_image.h stb_image_write.h            # one or more files; each stored by base name
+    # SHA256 is optional; one per file, in order
+    SHA256 594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3
+           cbd5f0ad7a9cf4468affb36354a1d2338034f2c12473cf1a8e32053cb6914a05
     OUT_DIR STB_IMAGE_DIR                          # required; set to the fetched directory
 )
 
@@ -576,12 +579,17 @@ gdm_fetch_files(
 target_include_directories(my_target PRIVATE ${STB_IMAGE_DIR})
 ```
 
-- All parameters (`NAME`, `TAG`, `REPOSITORY`, `FILES`, `OUT_DIR`) are required.
+- `NAME`, `TAG`, `REPOSITORY`, `FILES` and `OUT_DIR` are required; `SHA256` is optional.
 - **FILES** takes one or more file paths (relative to the repository root).
   Each file is downloaded and stored under its base name in the same directory.
 - **TAG** accepts a branch name, tag, or commit hash.
-- The cache is reused only when *all* requested files are already present;
-  otherwise the directory is re-fetched.
+- **SHA256** takes one SHA-256 per entry of `FILES`, in the same order. A commit
+  hash pins what the repository serves, but not the bytes that arrive or stay in
+  the cache: with `SHA256`, a download that differs fails the configure, and a
+  cached file that differs is fetched again (with a warning) instead of used.
+  Get the value with `cmake -E sha256sum <file>` on a copy you have checked.
+- The cache is reused only when *all* requested files are already present (and
+  match `SHA256`, when given); otherwise the directory is re-fetched.
 - Thread-safe: concurrent CMake configures sharing the same `GDM_EXTERNAL_DIR`
   are serialized via a file lock.
 

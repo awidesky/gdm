@@ -220,7 +220,7 @@ jobs:
           GDM_BUILD_TESTS: ON
         run: |
           cd b-default-debug
-          xvfb-run -a ctest -V -R "PathResolveTest|ShaderTest|EncodingCheckBenchmark"
+          xvfb-run -a ctest -V -R "PathResolveTest|ModelLoaderTest|ShaderTest|EncodingCheckBenchmark"
 
       # Run glutil tests on Windows (with Mesa llvmpipe)
       - name: Run glutil tests (Windows)
@@ -251,7 +251,7 @@ jobs:
             Write-Warning "MESA_DLL_DIR not found: $mesaDllDir"
           }
           $env:GALLIUM_DRIVER = "llvmpipe"
-          ctest -C Debug -V -R "PathResolveTest|ShaderTest|EncodingCheckBenchmark"
+          ctest -C Debug -V -R "PathResolveTest|ModelLoaderTest|ShaderTest|EncodingCheckBenchmark"
 
       # Verifies that every target of the default build produced an executable
       # and stages them with their assets; the Debug payload keeps symbols, the
