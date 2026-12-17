@@ -228,12 +228,20 @@ function(gdm_fetch_glad)
   string(TIMESTAMP _fetch_start_time "%s" UTC)
   file(DOWNLOAD "${zip_url}" "${_zip_path}"
     STATUS _dl_status
+    LOG _dl_log
     TLS_VERIFY ${GDM_TLS_VERIFY}
   )
   list(GET _dl_status 0 _dl_code)
   if(NOT _dl_code EQUAL 0)
     file(REMOVE "${_zip_path}")
     list(GET _dl_status 1 _dl_msg)
+    # curl only says "HTTP response code said error"; the transfer log has the
+    # status line itself (a 404 and a 5xx point at different causes).
+    string(REGEX MATCHALL "HTTP/[0-9.]+ [0-9][0-9][0-9][^\r\n]*" _dl_http "${_dl_log}")
+    if(_dl_http)
+      list(GET _dl_http -1 _dl_http)
+      string(APPEND _dl_msg " (${_dl_http})")
+    endif()
     message(FATAL_ERROR "[${PROJECT_NAME}] gdm_fetch_glad: Failed to download glad.zip: ${_dl_msg}\nURL=${zip_url}")
   endif()
 
@@ -254,7 +262,7 @@ function(gdm_fetch_glad)
   string(TIMESTAMP _fetch_end_time "%s" UTC)
   math(EXPR _fetch_elapsed_time "${_fetch_end_time} - ${_fetch_start_time}")
   file(WRITE "${_fg_out_dir}/CONFIG" "${_fg_config_string}")
-  message(STATUS "[${PROJECT_NAME}] DOWNLOAD/EXTRACT for glad-${_fg_suffix} completed in ${_fetch_elapsed_time}s")
+  message(STATUS "[${PROJECT_NAME}] DOWNLOAD/EXTRACT for ${_fg_rel_dir} completed in ${_fetch_elapsed_time}s")
 
   set(${FG_OUT_VAR} "${_fg_out_dir}" PARENT_SCOPE)
 endfunction()
