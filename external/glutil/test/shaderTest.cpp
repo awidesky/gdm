@@ -246,12 +246,15 @@ static int testEncodingCheckInContext(int glMajor, int glMinor) {
         // Verify loader result matches expectation
         bool expectedOK = expectedLoaderOK(glMajor, glMinor, name);
         bool actualOK = (loaderCompileResult.find("[Compile/Link OK]") != std::string::npos);
-        if (actualOK == expectedOK) {
+        // An expected failure must be the fragment shader's own compile error
+        // (the non-ASCII identifier the loader kept), not a read error or a link failure.
+        const bool matches = expectedOK ? actualOK : loaderCompileResult.rfind("[fragment compile failed]", 0) == 0;
+        if (matches) {
             std::cout << "  [OK] Loader matches expected: " << (expectedOK ? "OK" : "FAIL") << std::endl;
         } else {
             ++failures;
             std::cerr << "[FAIL] " << name << ": Loader expected " << (expectedOK ? "OK" : "FAIL")
-                      << " got " << (actualOK ? "OK" : "FAIL") << std::endl;
+                      << " got " << loaderCompileResult.substr(0, loaderCompileResult.find('\n')) << std::endl;
         }
 
         loadResult.destroy();

@@ -785,7 +785,9 @@ def main(argv=None):
         dest = stage_root / exe.name
         shutil.copy2(exe, dest)
         relax_permissions(dest, executable=True)
-        for suffix in (".pdb", ".ilk", ".exp"):
+        # Only the .pdb: a debugger and cpptrace read it. The linker's .ilk/.exp
+        # serve relinking, not running or debugging.
+        for suffix in (".pdb",):
             candidate = exe.with_suffix(suffix)
             if candidate.is_file():
                 shutil.copy2(candidate, stage_root / candidate.name)
