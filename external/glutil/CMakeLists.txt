@@ -73,12 +73,16 @@ gdm_fetch_files(
     OUT_DIR GLUTIL_STB_IMAGE_HEADER_DIR
 )
 
-# latest tag v2.0.0-rc4 is a few years ago.
-# We use release branch instead of tag since that's recommented by repo owner,
-# but note that it'll not be updated after downloaded.
+# Pinned to the last commit before upstream's 2026 rewrite, not to v2.0.1
+# It has what model.cpp need (UTF-8 and long paths on Windows) at a quarter size of v2.0.1
+# Upstream removed the C++ loader after v2.0.1, with no reason, so it won't be maintained
+# (the impact would be close to none, since we use only some primitive, tested features).
+# Since the author somehow thought that closing the issue tracker and charging $5,000
+# for a "right to submit pull requests" is a good idea for his "open sourced project",
+# there's no good way other than using the older tag.
 gdm_fetch_files(
     NAME tiny_obj_loader
-    TAG release
+    TAG 71a40e4975939aed3f5237313b7ff55205631e84    # release branch, 2026-03-04 (after v2.0.0rc13)
     REPOSITORY https://github.com/tinyobjloader/tinyobjloader
     FILES tiny_obj_loader.h
     OUT_DIR GLUTIL_TINY_OBJ_LOADER_HEADER_DIR

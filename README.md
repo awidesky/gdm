@@ -602,7 +602,7 @@ other dependency, so the same version-keyed directory is shared across builds.
 | Dependency | Version | Where |
 |------------|---------|-------|
 | `stb_image` | `013ac3b` (v2.30) | [glutil/CMakeLists.txt](external/glutil/CMakeLists.txt) |
-| `tiny_obj_loader` | `release` branch | [glutil/CMakeLists.txt](external/glutil/CMakeLists.txt) |
+| `tiny_obj_loader` | `71a40e4` (`release` branch in 2026-03) | [glutil/CMakeLists.txt](external/glutil/CMakeLists.txt) |
 | `dds-ktx` | `5560d77` (v1.2.1) | [glutil/CMakeLists.txt](external/glutil/CMakeLists.txt) |
 | `cpptrace` | `1.0.4` | [glutil/CMakeLists.txt](external/glutil/CMakeLists.txt) |
 
