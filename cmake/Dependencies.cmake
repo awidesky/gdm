@@ -170,10 +170,12 @@ function(gdm_use_or_fetch_package)
         set(USE_EXTERNAL_PACKAGE TRUE)
     endif()
 
-    # 2. Try installed package
+    # 2. Try installed package; only a version can be matched, not a commit hash
     if (NOT USE_EXTERNAL_PACKAGE)
 
-        find_package(${PKG_NAME} QUIET CONFIG EXACT ${PKG_VERSION})
+        if (PKG_VERSION MATCHES "^[0-9]+(\\.[0-9]+)*$")
+            find_package(${PKG_NAME} QUIET CONFIG EXACT ${PKG_VERSION})
+        endif()
 
         if (${PKG_NAME}_FOUND)
             message(STATUS

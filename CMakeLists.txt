@@ -138,7 +138,8 @@ elseif (GDM_GL_LOADER STREQUAL "glew" OR GDM_GL_LOADER STREQUAL "glew-glad")
     # glew's config packages carry no version file.
     # In the default value of GDM_GLEW_VERSION, "installed", first GDM searches for 
     # system-installed glew, and if found, use it no matter what version it is.
-    # If not found, use the latest version of glew-cmake will be fetched and used.
+    # If not found, glew-cmake is fetched and used at its default commit
+    # (_GDM_GLEW_DEFAULT_COMMIT below, for now instead of its newest tag).
     if (NOT DEFINED GDM_GLEW_VERSION)
         set(GDM_GLEW_VERSION "installed" CACHE STRING
             "GLEW version to build from source, or \"installed\" to prefer the system package when available")
@@ -351,9 +352,35 @@ endif()
 # OpenGL loader (GLAD, GLEW)
 # -----------------------
 
-# glew-cmake <= 2.3.1 on Apple it unconditionally links the long-dead AGL framework.
-# Upstream fixed this in PR #85 (USE_AGL option, default OFF), but that is not in
-# a released tag yet - see https://github.com/Perlmint/glew-cmake/issues/84 .
+# glew-cmake's default is a commit, not newest tag. The newest tag, glew-cmake-2.3.1,
+# skips AGL on Darwin 25+ (macOS 26) by falling into its non-Apple branch, which does
+# find_package(X11 REQUIRED): configure fails on a Mac without X11, and links X11 where
+# one is found (e.g. Homebrew's libX11). 9d88905 (USE_AGL option, default OFF -
+# https://github.com/Perlmint/glew-cmake/pull/85) fixes it, but no tag contains it yet.
+# A version set in GDM_GLEW_VERSION is still fetched by its tag, as asked.
+# TODO_later: once a glew-cmake tag contains 9d88905, resolve the newest tag again
+# (gdm_get_latest_version, REPO "Perlmint/glew-cmake",
+# TAG_RE "^glew-cmake-([0-9]+\\.[0-9]+(\\.[0-9]+)?)$") and drop this pin.
+set(_GDM_GLEW_DEFAULT_COMMIT 9d8890503438f6f4fad68d8ae9543b9fc177c80a)
+
+# Sets GDM_GLEW_GIT_TAG for GDM_GLEW_VERSION; "installed" (no usable system GLEW
+# was found) becomes the default commit above.
+macro(_gdm_resolve_glew_cmake_version)
+    string(SUBSTRING "${_GDM_GLEW_DEFAULT_COMMIT}" 0 7 _gdm_glew_default)
+    if (GDM_GLEW_VERSION STREQUAL "installed")
+        set(GDM_GLEW_VERSION "${_gdm_glew_default}" CACHE STRING "GLEW version" FORCE)
+    endif()
+    if (GDM_GLEW_VERSION STREQUAL _gdm_glew_default)
+        set(GDM_GLEW_GIT_TAG "${_GDM_GLEW_DEFAULT_COMMIT}")
+    else()
+        set(GDM_GLEW_GIT_TAG "glew-cmake-${GDM_GLEW_VERSION}")
+    endif()
+    unset(_gdm_glew_default)
+endmacro()
+
+# glew-cmake 2.3.0, and 2.3.1 below macOS 26, find AGL as REQUIRED, which newer SDKs
+# no longer ship; an empty cache entry satisfies that and links nothing. Only a
+# GDM_GLEW_VERSION set by the user needs this: the default commit links no AGL.
 if (APPLE AND (GDM_GL_LOADER STREQUAL "glew" OR GDM_GL_LOADER STREQUAL "glew-glad"))
     set(AGL_LIBRARY "" CACHE FILEPATH
         "AGL is deprecated and unused; skipped to work around glew-cmake linking it (issue #84)" FORCE)
@@ -445,20 +472,10 @@ elseif (GDM_GL_LOADER STREQUAL "glew")
             message(STATUS
                 "[GDM] GDM_GLEW_STATIC is ${GDM_GLEW_STATIC}, which the installed GLEW does not provide. Falling back to glew-cmake.")
         elseif (GDM_GLEW_VERSION STREQUAL "installed")
-            message(STATUS "[GDM] No system GLEW found. Falling back to the latest glew-cmake.")
+            message(STATUS "[GDM] No system GLEW found. Falling back to glew-cmake.")
         endif()
 
-        if (GDM_GLEW_VERSION STREQUAL "installed")
-            gdm_get_latest_version(
-                REPO "Perlmint/glew-cmake"
-                TAG_RE "^glew-cmake-([0-9]+\\.[0-9]+(\\.[0-9]+)?)$"
-                OUT_VERSION _gdm_glew_version
-            )
-            set(GDM_GLEW_VERSION "${_gdm_glew_version}" CACHE STRING "GLEW version" FORCE)
-            unset(_gdm_glew_version)
-        endif()
-
-        set(GDM_GLEW_GIT_TAG "glew-cmake-${GDM_GLEW_VERSION}")
+        _gdm_resolve_glew_cmake_version()
 
         # Configure glew-cmake to build only libs (no glewinfo/visualinfo)
         set(ONLY_LIBS ON CACHE BOOL "" FORCE)
@@ -521,18 +538,8 @@ elseif (GDM_GL_LOADER STREQUAL "glew-glad")
 
     # GLEW is always built from source for glew-glad: the generated GL/glew.h
     # shim is a rewrite of glew-cmake's own header, so the sources have to be
-    # there. "installed" still resolves the latest version, as a fallback would.
-    if (GDM_GLEW_VERSION STREQUAL "installed")
-        gdm_get_latest_version(
-            REPO "Perlmint/glew-cmake"
-            TAG_RE "^glew-cmake-([0-9]+\\.[0-9]+(\\.[0-9]+)?)$"
-            OUT_VERSION _gdm_glew_version
-        )
-        set(GDM_GLEW_VERSION "${_gdm_glew_version}" CACHE STRING "GLEW version" FORCE)
-        unset(_gdm_glew_version)
-    endif()
-
-    set(GDM_GLEW_GIT_TAG "glew-cmake-${GDM_GLEW_VERSION}")
+    # there. "installed" still resolves the default commit, as a fallback would.
+    _gdm_resolve_glew_cmake_version()
 
     # Configure glew-cmake to build only libs (no glewinfo/visualinfo)
     set(ONLY_LIBS ON CACHE BOOL "" FORCE)

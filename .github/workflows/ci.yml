@@ -40,8 +40,8 @@ env:
   # what this workflow checks (freeglut tags v3.8.0 -> gdm picks 3.8, whose
   # native Cocoa backend is the one macOS can build; 3.4 needs X11 and macOS
   # ships no GLX headers). GLEW is unpinned in the fetch job on purpose: with
-  # "installed" and nothing installed, gdm reads Perlmint/glew-cmake's tags
-  # feed and derives both version and git tag from it.
+  # "installed" and nothing installed, gdm falls back to glew-cmake at its
+  # default commit (pinned in CMakeLists.txt until a tag carries the macOS fix).
   # cpptrace needs no pin here: it is glutil's own convention, pinned in
   # external/glutil/CMakeLists.txt and reported from there ("[glutil] ...").
   GDM_GLFW_VERSION: "3.5.1"
@@ -54,7 +54,7 @@ jobs:
     timeout-minutes: 45
     env:
       # "installed": nothing is installed here, so gdm cannot find a system GLEW
-      # and must resolve the newest glew-cmake tag from Perlmint/glew-cmake.
+      # and must fall back to glew-cmake at gdm's default commit.
       GDM_GLEW_VERSION: "installed"
     strategy:
       fail-fast: false
@@ -185,7 +185,7 @@ jobs:
           source .github/scripts/ci-common.sh
           gdm_configure b-freeglut-glew Debug -DCMAKE_CXX_FLAGS="$WARN_FLAGS" -DGDM_WINDOW_BACKEND=freeglut -DGDM_GL_LOADER=glew
           gdm_require cfg-b-freeglut-glew.log "\[GDM\] Fetching freeglut" "freeglut was fetched"
-          gdm_require cfg-b-freeglut-glew.log "\[GDM\] Fetching glew-cmake" "glew-cmake was fetched (version resolved from its tags)"
+          gdm_require cfg-b-freeglut-glew.log "\[GDM\] Fetching glew-cmake" "glew-cmake was fetched (gdm's default commit)"
           gdm_require cfg-b-freeglut-glew.log "\[GDM\] Found external glm" "glm was reused from external/"
           gdm_build b-freeglut-glew Debug gdm_example_1_HelloWindow
           gdm_collect_warnings build-b-freeglut-glew.log
@@ -204,10 +204,15 @@ jobs:
         run: |
           source .github/scripts/ci-common.sh
           gdm_configure b-glew-glad Debug -DCMAKE_CXX_FLAGS="$WARN_FLAGS" -DGDM_GL_LOADER=glew-glad
-          # step 3 already downloaded glew-cmake (its version resolved from its own
-          # tags), so here it is reused - which is what proves the two providers
-          # share the version-keyed external directory
+          # step 3 already downloaded glew-cmake (at gdm's default commit), so here
+          # it is reused - which is what proves the two providers share the
+          # version-keyed external directory
           gdm_require cfg-b-glew-glad.log "\[GDM\] Found external glew-cmake" "glew-cmake was reused from external/"
+          # glew-cmake-2.3.1 required X11 on macOS 26; nothing else here (glfw
+          # is Cocoa) looks for X11, so any X11 lookup would be glew-cmake's.
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            gdm_forbid b-glew-glad/CMakeCache.txt "^X11_X11_LIB:" "glew-cmake looked for no X11 on macOS"
+          fi
           gdm_require cfg-b-glew-glad.log "\[GDM\] Found external glm" "glm was reused from external/"
           gdm_build b-glew-glad Debug gdm_example_1_HelloWindow
           gdm_collect_warnings build-b-glew-glad.log
@@ -486,7 +491,7 @@ jobs:
           gdm_forbid cfg-b-installed.log "\[GDM\] Fetching glm" "glm was not downloaded"
           gdm_forbid cfg-b-installed.log "Cloning into" "nothing was cloned at configure time"
           # Either outcome is correct here: "installed" prefers the system package,
-          # and falls back to the latest glew-cmake with a warning. Both are
+          # and falls back to glew-cmake with a warning. Both are
           # gdm working as documented; what would be wrong is a surprise.
           # gdm is left at its default (GDM_GLEW_VERSION="installed"), so the
           # system package must be used - the variant comes from GDM_GLEW_STATIC,
