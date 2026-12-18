@@ -142,7 +142,7 @@ bool isInternalFrame(const cpptrace::stacktrace_frame& frame) {
 // frames are resolved, so these are upper bounds of P. Optimization only removes physical
 // frames (inlining, tail calls) and never adds any, so P is bounded by the call graph:
 //   getCalledGLfunctionName: only called from callbacks::autoLabelGLObjects,
-//     callbacks::autoPostInspcector (both via fullPostCallback) and fullPostCallback itself:
+//     callbacks::autoPostInspector (both via fullPostCallback) and fullPostCallback itself:
 //     max P = 4 (this, autoLabel/autoPost, fullPostCallback, glad wrapper). If exceeded,
 //     every captured frame is internal and the result is "unknown source location".
 //   printStackTrace / stringStackTrace: max P = 6, from a GL error inside a GL call that a

@@ -484,9 +484,9 @@ static void autoLabelGLObjects(void* ret, const char* name, int len_args, va_lis
         default: break;
     }    
 }
-static void autoPostInspcector(void* ret, const char* name, int len_args, va_list args) {
+static void autoPostInspector(void* ret, const char* name, int len_args, va_list args) {
     (void)len_args; (void)ret;
-    if (config.disableAutoInspcector) return;
+    if (config.disableAutoInspector) return;
 
     auto func = classifyGLFunctions(name);
     switch (func) {
@@ -497,8 +497,8 @@ static void autoPostInspcector(void* ret, const char* name, int len_args, va_lis
             if (!result.ok) {
                 std::string label = getGLobjectLabel(GL_SHADER, shader);
                 if (!label.empty()) label = '('+ label + ')';
-                LOG_ERROR() << "[AutoPostInspcector] Shader #" << shader << label << " compile failed :\n" << result.message;
-                LOG_ERROR() << "[AutoPostInspcector] End of compile error log for Shader #" << shader << " ----\n";
+                LOG_ERROR() << "[AutoPostInspector] Shader #" << shader << label << " compile failed :\n" << result.message;
+                LOG_ERROR() << "[AutoPostInspector] End of compile error log for Shader #" << shader << " ----\n";
             }
             break;
         }
@@ -509,8 +509,8 @@ static void autoPostInspcector(void* ret, const char* name, int len_args, va_lis
             if (!result.ok) {
                 std::string label = getGLobjectLabel(GL_PROGRAM, program);
                 if (!label.empty()) label = '('+ label + ')';
-                LOG_ERROR() << "[AutoPostInspcector] Program #" << program << label << " link failed :\n" << result.message;
-                LOG_ERROR() << "[AutoPostInspcector] End of link error log for Program #" << program << " ----\n";
+                LOG_ERROR() << "[AutoPostInspector] Program #" << program << label << " link failed :\n" << result.message;
+                LOG_ERROR() << "[AutoPostInspector] End of link error log for Program #" << program << " ----\n";
             }
             break;
         }
@@ -518,14 +518,14 @@ static void autoPostInspcector(void* ret, const char* name, int len_args, va_lis
         case GLFunctions::DrawElements: {
             GLint currentVAO = GLStateTracker::instance().boundVAO;
             if (currentVAO == 0) {
-                LOG_ERROR() << "[AutoPostInspcector] No VAO bound for " << name << " (called from "
+                LOG_ERROR() << "[AutoPostInspector] No VAO bound for " << name << " (called from "
                             << getCalledGLfunctionName() << ")";
             }
 
             GLint currentProgram = 0;
             glGetIntegerv(GL_CURRENT_PROGRAM, &currentProgram);
             if (currentProgram == 0) {
-                LOG_ERROR() << "[AutoPostInspcector] No shader program bound for " << name << " (called from "
+                LOG_ERROR() << "[AutoPostInspector] No shader program bound for " << name << " (called from "
                             << getCalledGLfunctionName() << ")";
             }
             break;
@@ -534,9 +534,9 @@ static void autoPostInspcector(void* ret, const char* name, int len_args, va_lis
             break;
     }
 }
-static void autoPreInspcector(const char* name, GLADapiproc apiproc, int len_args, ...) {
+static void autoPreInspector(const char* name, GLADapiproc apiproc, int len_args, ...) {
     (void)apiproc;
-    if (config.disableAutoInspcector) return;
+    if (config.disableAutoInspector) return;
 
     auto func = classifyGLFunctions(name);
     switch (func) {
@@ -687,7 +687,7 @@ static void fullPostCallback(void* ret, const char* name, GLADapiproc apiproc, i
     va_copy(args_copy2, args);
     trackGLFunctions(ret, name, len_args, args_copy1);
     autoLabelGLObjects(ret, name, len_args, args_copy2);
-    autoPostInspcector(ret, name, len_args, args);
+    autoPostInspector(ret, name, len_args, args);
     va_end(args_copy2);
     va_end(args_copy1);
     va_end(args);
@@ -796,7 +796,7 @@ GladDebugCallbacksMode setGladDebugCallbacks(GladDebugCallbacksMode mode) {
         gladSetGLPreCallback(callbacks::noopPreCallback);
         gladSetGLPostCallback(callbacks::checkGLErrorPostCallback);
     } else if (mode == GladDebugCallbacksMode::full) {
-        gladSetGLPreCallback(callbacks::autoPreInspcector);
+        gladSetGLPreCallback(callbacks::autoPreInspector);
         gladSetGLPostCallback(callbacks::fullPostCallback);
     } else {
         LOG_ERROR() << "Unknown GladDebugCallbacksMode: " << mode;

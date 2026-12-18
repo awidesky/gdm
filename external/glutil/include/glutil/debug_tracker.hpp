@@ -26,7 +26,7 @@ struct DebugConfig {
     /** Disable automatic GL object labeling. */
     bool disableAutoLabelGLObjects = false;
     /** Disable automatic inspection hooks. */
-    bool disableAutoInspcector = false;
+    bool disableAutoInspector = false;
     /** Disable the GL object leak check at program exit. */
     bool disableLeakCheck = false;
     /** Disable the "No OpenGL Object Leaks Detected" report when no leak is found. */
@@ -40,7 +40,7 @@ extern DebugConfig config;
 // In release builds the config is unused; provide a default instance.
 // Values mirror the old release-mode defaults: all debug features disabled.
 inline DebugConfig config{/*disableAutoLabelGLObjects=*/true,
-                          /*disableAutoInspcector=*/true,
+                          /*disableAutoInspector=*/true,
                           /*disableLeakCheck=*/true,
                           /*disableNoLeakReport=*/true};
 #endif

@@ -359,7 +359,7 @@ int main() {
         return 1;
     }
 
-    glutil::debug::config.disableAutoInspcector = true;
+    glutil::debug::config.disableAutoInspector = true;
 
     int result33 = runTestWithContext(3, 3);
     if (result33 == -1) {
