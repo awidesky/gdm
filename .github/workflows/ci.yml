@@ -308,6 +308,14 @@ jobs:
           ctest -C Debug -V -R "^ShaderTest$" | Tee-Object -Variable out
           if ($LASTEXITCODE -ne 0 -or -not ($out -match '\[Context 3\.3\] OK')) { exit 1 }
 
+      # macOS runners cannot create a GL context (see gdm_run_example),
+      # but the tests that need none still run.
+      - name: Run glutil tests (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cd b-default-debug
+          ctest -V -R "PathResolveTest|ModelLoaderTest"
+
   installed:
     name: installed dependencies (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

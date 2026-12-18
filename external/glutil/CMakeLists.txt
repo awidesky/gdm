@@ -80,7 +80,7 @@ gdm_fetch_files(
 # (the impact would be close to none, since we use only some primitive, tested features).
 # Since the author somehow thought that closing the issue tracker and charging $5,000
 # for a "right to submit pull requests" is a good idea for his "open sourced project",
-# there's no good way other than using the older tag.
+# there's no good way other than using the older commit.
 gdm_fetch_files(
     NAME tiny_obj_loader
     TAG 71a40e4975939aed3f5237313b7ff55205631e84    # release branch, 2026-03-04 (after v2.0.0rc13)
