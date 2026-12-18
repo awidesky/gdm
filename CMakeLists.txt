@@ -360,22 +360,28 @@ endif()
 # one is found (e.g. Homebrew's libX11). 9d88905 (USE_AGL option, default OFF -
 # https://github.com/Perlmint/glew-cmake/pull/85) fixes it, but no tag contains it yet.
 # A version set in GDM_GLEW_VERSION is still fetched by its tag, as asked.
-# TODO_later: once a glew-cmake tag contains 9d88905, resolve the newest tag again
-# (gdm_get_latest_version, REPO "Perlmint/glew-cmake",
-# TAG_RE "^glew-cmake-([0-9]+\\.[0-9]+(\\.[0-9]+)?)$") and drop this pin.
+# TODO_later: once a glew-cmake tag contains 9d88905, return glew to the way GLFW and GLM
+# are resolved, as the code before 6c86a77 did (git show 6c86a77^:CMakeLists.txt):
+# "installed" with no usable system GLEW resolves the newest tag (gdm_get_latest_version,
+# REPO "Perlmint/glew-cmake", TAG_RE "^glew-cmake-([0-9]+\\.[0-9]+(\\.[0-9]+)?)$") into
+# the GDM_GLEW_VERSION cache entry, GIT_TAG is always glew-cmake-${GDM_GLEW_VERSION}, and
+# both VERSION arguments and _gdm_real_glew_root use GDM_GLEW_VERSION again.
+# Drop this pin with _gdm_resolve_glew_cmake_version, _GDM_GLEW_DIR_VERSION, the git ref
+# input, and their text in README (Dependency Resolution, GDM_GLEW_VERSION).
 set(_GDM_GLEW_DEFAULT_COMMIT 9d8890503438f6f4fad68d8ae9543b9fc177c80a)
 
 # Sets GDM_GLEW_GIT_TAG (what is fetched) and _GDM_GLEW_DIR_VERSION (the <ver> of
 # external/glew-cmake-<ver>) from GDM_GLEW_VERSION:
-#  - a version, in the only form find_package accepts (CMake checks it with this same
-#    regex, minus the "..." range), is its tag: 2.3.1 is glew-cmake-2.3.1
+#  - a version is its tag: 2.3.1 is glew-cmake-2.3.1. It needs a dot (every glew-cmake
+#    tag has one), so an all-digit short commit hash is still a ref, while any version
+#    is in the form find_package accepts (checked in gdm_use_or_fetch_package)
 #  - "installed" (no usable system GLEW was found) is the default commit above
 #  - anything else is a git ref as given: a commit, a branch or a full tag name.
 #    A branch is fetched once; delete its external/ directory to fetch it again.
 # The cache entry is never rewritten, so "installed" keeps preferring the system GLEW
 # and follows the default commit when it moves.
 macro(_gdm_resolve_glew_cmake_version)
-    if (GDM_GLEW_VERSION MATCHES "^[0-9]+(\\.[0-9]+)*$")
+    if (GDM_GLEW_VERSION MATCHES "^[0-9]+(\\.[0-9]+)+$")
         set(GDM_GLEW_GIT_TAG "glew-cmake-${GDM_GLEW_VERSION}")
         set(_GDM_GLEW_DIR_VERSION "${GDM_GLEW_VERSION}")
     else()
