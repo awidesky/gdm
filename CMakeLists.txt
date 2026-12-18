@@ -507,7 +507,6 @@ elseif (GDM_GL_LOADER STREQUAL "glew")
     target_link_libraries(gdm_loader INTERFACE ${_gdm_glew_target})
     list(APPEND _gdm_defs GDM_HAS_GLEW)
     unset(_gdm_glew_target)
-    unset(_gdm_glew_version)
     unset(GDM_GLEW_GIT_TAG)
 
 elseif (GDM_GL_LOADER STREQUAL "glew-glad")
