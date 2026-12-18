@@ -136,13 +136,15 @@ elseif (GDM_GL_LOADER STREQUAL "glew" OR GDM_GL_LOADER STREQUAL "glew-glad")
     # When GDM_GLEW_VERSION is specified to a version number, system-installed glew is
     # not searched; instead, Perlmint/glew-cmake is fetched, since system-installed 
     # glew's config packages carry no version file.
+    # Anything else that is not "installed" (a commit, a branch or a full tag name) is
+    # fetched from glew-cmake as that git ref (see _gdm_resolve_glew_cmake_version).
     # In the default value of GDM_GLEW_VERSION, "installed", first GDM searches for 
     # system-installed glew, and if found, use it no matter what version it is.
     # If not found, glew-cmake is fetched and used at its default commit
     # (_GDM_GLEW_DEFAULT_COMMIT below, for now instead of its newest tag).
     if (NOT DEFINED GDM_GLEW_VERSION)
         set(GDM_GLEW_VERSION "installed" CACHE STRING
-            "GLEW version to build from source, or \"installed\" to prefer the system package when available")
+            "GLEW version (or glew-cmake git ref) to build from source, or \"installed\" to prefer the system package when available")
         set_property(CACHE GDM_GLEW_VERSION PROPERTY STRINGS installed)
     else()
         set_property(CACHE GDM_GLEW_VERSION PROPERTY STRINGS installed)
@@ -363,19 +365,35 @@ endif()
 # TAG_RE "^glew-cmake-([0-9]+\\.[0-9]+(\\.[0-9]+)?)$") and drop this pin.
 set(_GDM_GLEW_DEFAULT_COMMIT 9d8890503438f6f4fad68d8ae9543b9fc177c80a)
 
-# Sets GDM_GLEW_GIT_TAG for GDM_GLEW_VERSION; "installed" (no usable system GLEW
-# was found) becomes the default commit above.
+# Sets GDM_GLEW_GIT_TAG (what is fetched) and _GDM_GLEW_DIR_VERSION (the <ver> of
+# external/glew-cmake-<ver>) from GDM_GLEW_VERSION:
+#  - a version, in the only form find_package accepts (CMake checks it with this same
+#    regex, minus the "..." range), is its tag: 2.3.1 is glew-cmake-2.3.1
+#  - "installed" (no usable system GLEW was found) is the default commit above
+#  - anything else is a git ref as given: a commit, a branch or a full tag name.
+#    A branch is fetched once; delete its external/ directory to fetch it again.
+# The cache entry is never rewritten, so "installed" keeps preferring the system GLEW
+# and follows the default commit when it moves.
 macro(_gdm_resolve_glew_cmake_version)
-    string(SUBSTRING "${_GDM_GLEW_DEFAULT_COMMIT}" 0 7 _gdm_glew_default)
-    if (GDM_GLEW_VERSION STREQUAL "installed")
-        set(GDM_GLEW_VERSION "${_gdm_glew_default}" CACHE STRING "GLEW version" FORCE)
-    endif()
-    if (GDM_GLEW_VERSION STREQUAL _gdm_glew_default)
-        set(GDM_GLEW_GIT_TAG "${_GDM_GLEW_DEFAULT_COMMIT}")
-    else()
+    if (GDM_GLEW_VERSION MATCHES "^[0-9]+(\\.[0-9]+)*$")
         set(GDM_GLEW_GIT_TAG "glew-cmake-${GDM_GLEW_VERSION}")
+        set(_GDM_GLEW_DIR_VERSION "${GDM_GLEW_VERSION}")
+    else()
+        if (GDM_GLEW_VERSION STREQUAL "installed")
+            set(GDM_GLEW_GIT_TAG "${_GDM_GLEW_DEFAULT_COMMIT}")
+        else()
+            set(GDM_GLEW_GIT_TAG "${GDM_GLEW_VERSION}")
+        endif()
+        # A full commit hash is shortened as gdm_fetch_files does, and a branch's '/'
+        # would nest the directory (MATCHES has no {n}, so the length is checked apart)
+        string(LENGTH "${GDM_GLEW_GIT_TAG}" _gdm_glew_ref_len)
+        if (_gdm_glew_ref_len EQUAL 40 AND GDM_GLEW_GIT_TAG MATCHES "^[0-9a-fA-F]+$")
+            string(SUBSTRING "${GDM_GLEW_GIT_TAG}" 0 7 _GDM_GLEW_DIR_VERSION)
+        else()
+            string(REGEX REPLACE "[^A-Za-z0-9._-]" "-" _GDM_GLEW_DIR_VERSION "${GDM_GLEW_GIT_TAG}")
+        endif()
+        unset(_gdm_glew_ref_len)
     endif()
-    unset(_gdm_glew_default)
 endmacro()
 
 # glew-cmake 2.3.0, and 2.3.1 below macOS 26, find AGL as REQUIRED, which newer SDKs
@@ -492,7 +510,7 @@ elseif (GDM_GL_LOADER STREQUAL "glew")
         # that anything else (the user's project, another dependency) may have created.
         gdm_use_or_fetch_package(
             NAME glew-cmake
-            VERSION ${GDM_GLEW_VERSION}
+            VERSION ${_GDM_GLEW_DIR_VERSION}
             GIT_REPOSITORY https://github.com/Perlmint/glew-cmake
             GIT_TAG ${GDM_GLEW_GIT_TAG}
             ALIAS_TARGET gdm::glew
@@ -508,6 +526,7 @@ elseif (GDM_GL_LOADER STREQUAL "glew")
     list(APPEND _gdm_defs GDM_HAS_GLEW)
     unset(_gdm_glew_target)
     unset(GDM_GLEW_GIT_TAG)
+    unset(_GDM_GLEW_DIR_VERSION)
 
 elseif (GDM_GL_LOADER STREQUAL "glew-glad")
     gdm_fetch_glad_allEXT(
@@ -555,7 +574,7 @@ elseif (GDM_GL_LOADER STREQUAL "glew-glad")
 
     gdm_use_or_fetch_package(
         NAME glew-cmake
-        VERSION ${GDM_GLEW_VERSION}
+        VERSION ${_GDM_GLEW_DIR_VERSION}
         GIT_REPOSITORY https://github.com/Perlmint/glew-cmake
         GIT_TAG ${GDM_GLEW_GIT_TAG}
         CANDIDATE_TARGETS ${_gdm_glewglad_glew_target}
@@ -567,7 +586,7 @@ elseif (GDM_GL_LOADER STREQUAL "glew-glad")
 
 
     # Find the directory that contains GL/glew.h
-    set(_gdm_real_glew_root "${GDM_EXTERNAL_DIR}/glew-cmake-${GDM_GLEW_VERSION}/include")
+    set(_gdm_real_glew_root "${GDM_EXTERNAL_DIR}/glew-cmake-${_GDM_GLEW_DIR_VERSION}/include")
     if (NOT _gdm_real_glew_root)
         message(FATAL_ERROR "[GDM] Could not locate real GL/glew.h in ${_gdm_real_glew_root}")
     endif()
@@ -720,6 +739,8 @@ GLEWAPI GLenum GLEWAPIENTRY gdm_glew_glad_glewInit(void);
     set_target_properties(${_gdm_glewglad_glew_target} PROPERTIES FOLDER "GLEW_GLAD")
     set_target_properties(gdm_glew_glad           PROPERTIES FOLDER "GLEW_GLAD")
     unset(_gdm_glewglad_glew_target)
+    unset(GDM_GLEW_GIT_TAG)
+    unset(_GDM_GLEW_DIR_VERSION)
 
 else()
     message(FATAL_ERROR "[GDM] Unsupported GDM_GL_LOADER: ${GDM_GL_LOADER}")
