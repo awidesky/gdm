@@ -3,7 +3,7 @@
 
 /** The version number macro */
 #define GLUTIL_VERSION_MAJOR    1
-#define GLUTIL_VERSION_MINOR    1
+#define GLUTIL_VERSION_MINOR    2
 #define GLUTIL_VERSION_REVISION 0
 
 /** Includes all glutil headders */
