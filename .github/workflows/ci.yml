@@ -490,9 +490,6 @@ jobs:
           gdm_forbid cfg-b-installed.log "\[GDM\] Fetching glfw3" "glfw was not downloaded"
           gdm_forbid cfg-b-installed.log "\[GDM\] Fetching glm" "glm was not downloaded"
           gdm_forbid cfg-b-installed.log "Cloning into" "nothing was cloned at configure time"
-          # Either outcome is correct here: "installed" prefers the system package,
-          # and falls back to glew-cmake with a warning. Both are
-          # gdm working as documented; what would be wrong is a surprise.
           # gdm is left at its default (GDM_GLEW_VERSION="installed"), so the
           # system package must be used - the variant comes from GDM_GLEW_STATIC,
           # which the probe set to whatever this package actually defines: no

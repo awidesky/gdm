@@ -464,23 +464,34 @@ elseif (GDM_GL_LOADER STREQUAL "glew")
 
     # A concrete version means "use exactly this version of glew", so glew-cmake is used,
     # since it's hard to find specific version of installed glew.
-    # "installed" means "prefer the system package, and fall back to the latest glew-cmake"
-    # Note that some system packages provides only static or shared version of glew.
-    # e.g. if GDM_GLEW_STATIC is ON but only shared version of glew is installed (like homebrew),
-    # the search will fail and fall back to use glew-cmake.
+    # "installed" means "prefer the system package, and fall back to glew-cmake at its default commit"
+    # Note that some system packages provides only static or shared version of glew
+    # (Homebrew, Ubuntu, vcpkg: shared only). GDM_GLEW_STATIC picks the variant when
+    # the package has both, and otherwise the one it has is used.
+    # To be sure of a static GLEW, set a version: glew-cmake is then always built,
+    # with the GDM_GLEW_STATIC linkage.
     set(_gdm_glew_target "")
     if (GDM_GLEW_VERSION STREQUAL "installed")
         find_package(GLEW QUIET)
 
         if (TARGET GLEW::GLEW)
-            # GDM_GLEW_STATIC is a requirement, not a preference: when the package
-            # does not provide that build type, glew-cmake is built instead.
             if (GDM_GLEW_STATIC AND TARGET GLEW::glew_s)
                 set(_gdm_glew_target GLEW::glew_s)
             elseif (NOT GDM_GLEW_STATIC AND TARGET GLEW::glew)
                 set(_gdm_glew_target GLEW::glew)
             elseif (NOT GDM_GLEW_STATIC AND TARGET GLEW::GLEW)
                 set(_gdm_glew_target GLEW::GLEW)
+            else()
+                # The package lacks the GDM_GLEW_STATIC variant: use the one it has
+                if (TARGET GLEW::glew)
+                    set(_gdm_glew_target GLEW::glew)
+                elseif (TARGET GLEW::glew_s)
+                    set(_gdm_glew_target GLEW::glew_s)
+                else()
+                    set(_gdm_glew_target GLEW::GLEW)
+                endif()
+                message(STATUS
+                    "[GDM] GDM_GLEW_STATIC is ${GDM_GLEW_STATIC}, which the installed GLEW does not provide. Using its ${_gdm_glew_target}.")
             endif()
         endif()
     endif()
@@ -492,10 +503,7 @@ elseif (GDM_GL_LOADER STREQUAL "glew")
         # answer "which version" the way it does for glfw3 or glm. 
         gdm_installed_glew_version(TARGET ${_gdm_glew_target})
     else()
-        if (TARGET GLEW::GLEW)
-            message(STATUS
-                "[GDM] GDM_GLEW_STATIC is ${GDM_GLEW_STATIC}, which the installed GLEW does not provide. Falling back to glew-cmake.")
-        elseif (GDM_GLEW_VERSION STREQUAL "installed")
+        if (GDM_GLEW_VERSION STREQUAL "installed")
             message(STATUS "[GDM] No system GLEW found. Falling back to glew-cmake.")
         endif()
 
