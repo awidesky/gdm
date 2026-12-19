@@ -177,6 +177,11 @@ only - nothing is changed permanently:
 
     powershell -NoProfile -ExecutionPolicy Bypass -File .\\smoke-test.ps1
 
+or, in the PowerShell window you already have open (that window only):
+
+    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+    .\\smoke-test.ps1
+
 Add a file name after the script name to write all output to that file instead
 of the console, e.g. .\\smoke-test.ps1 log.txt
 
