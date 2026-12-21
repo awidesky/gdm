@@ -712,10 +712,31 @@ static constexpr int severityRank(GLenum severity) {
         default: return -1;
     }
 }
-// Messages at or above this rank are logged as errors; lower ones as info.
-static constexpr int kErrorSeverityRank = severityRank(GL_DEBUG_SEVERITY_MEDIUM);
 static bool severityThresholdCheck(GLenum severity) {
     return severityRank(severity) < severityRank(debugCallbackSeverityThreshold);
+}
+static void printDebugType(std::ostream& os, GLenum type) {
+    switch (type) {
+        case GL_DEBUG_TYPE_ERROR: os << "ERROR"; break;
+        case GL_DEBUG_TYPE_DEPRECATED_BEHAVIOR: os << "DEPRECATED_BEHAVIOR"; break;
+        case GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR: os << "UNDEFINED_BEHAVIOR"; break;
+        case GL_DEBUG_TYPE_PORTABILITY: os << "PORTABILITY"; break;
+        case GL_DEBUG_TYPE_PERFORMANCE: os << "PERFORMANCE"; break;
+        case GL_DEBUG_TYPE_MARKER: os << "MARKER"; break;
+        case GL_DEBUG_TYPE_PUSH_GROUP: os << "PUSH_GROUP"; break;
+        case GL_DEBUG_TYPE_POP_GROUP: os << "POP_GROUP"; break;
+        case GL_DEBUG_TYPE_OTHER: os << "OTHER"; break;
+        default: os << "unknown type (" << type << ')'; break;
+    }
+}
+static void printDebugSeverity(std::ostream& os, GLenum severity) {
+    switch (severity) {
+        case GL_DEBUG_SEVERITY_LOW: os << "LOW"; break;
+        case GL_DEBUG_SEVERITY_MEDIUM: os << "MEDIUM"; break;
+        case GL_DEBUG_SEVERITY_HIGH: os << "HIGH"; break;
+        case GL_DEBUG_SEVERITY_NOTIFICATION: os << "NOTIFICATION"; break;
+        default: os << "unknown severity (" << severity << ')'; break;
+    }
 }
 static void noopDebugMessageCallback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length,
                                  const GLchar* message, const void* userParam) {
@@ -736,7 +757,11 @@ static void debugMessageCallback(GLenum source, GLenum type, GLuint id, GLenum s
     if (report.count == 0) return;
 
     std::ostringstream ss;
-    ss << "OpenGL debug message callback invoked!\n";
+    ss << "OpenGL debug message (";
+    printDebugType(ss, type);
+    ss << ", ";
+    printDebugSeverity(ss, severity);
+    ss << ")\n";
     if (report.intervalSec > 0) ss << "[Aggregated] Same error have been occurred " << report.count << " times in " << report.intervalSec << " seconds.\n";
     ss << "---------------------gldebugCallback-start----------------\n";
     ss << "Message: " << message << '\n';
@@ -753,32 +778,19 @@ static void debugMessageCallback(GLenum source, GLenum type, GLuint id, GLenum s
     }
     ss << '\n';
     ss << "Type: ";
-    switch (type) {
-        case GL_DEBUG_TYPE_ERROR: ss << "ERROR"; break;
-        case GL_DEBUG_TYPE_DEPRECATED_BEHAVIOR: ss << "DEPRECATED_BEHAVIOR"; break;
-        case GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR: ss << "UNDEFINED_BEHAVIOR"; break;
-        case GL_DEBUG_TYPE_PORTABILITY: ss << "PORTABILITY"; break;
-        case GL_DEBUG_TYPE_PERFORMANCE: ss << "PERFORMANCE"; break;
-        case GL_DEBUG_TYPE_MARKER: ss << "MARKER"; break;
-        case GL_DEBUG_TYPE_OTHER: ss << "OTHER"; break;
-        default: ss << "unknown type (" << type << ')'; break;
-    }
+    printDebugType(ss, type);
     ss << '\n';
     ss << "Severity: ";
-    switch (severity) {
-        case GL_DEBUG_SEVERITY_LOW: ss << "LOW"; break;
-        case GL_DEBUG_SEVERITY_MEDIUM: ss << "MEDIUM"; break;
-        case GL_DEBUG_SEVERITY_HIGH: ss << "HIGH"; break;
-        case GL_DEBUG_SEVERITY_NOTIFICATION: ss << "NOTIFICATION"; break;
-        default: ss << "unknown severity (" << severity << ')'; break;
-    }
+    printDebugSeverity(ss, severity);
     ss << '\n';
     ss << "---------------------gldebugCallback-end------------------";
 
-    // Severity-appropriate log level: real problems (MEDIUM/HIGH) are logged as errors,
-    // minor/notification messages as info so they don't look like failures.
-    if (severityRank(severity) >= kErrorSeverityRank)
+    // Log level follows the type, which KHR_debug defines consistently across drivers;
+    // severity does not (e.g. Mesa reports GLSL warnings as HIGH and driver errors as MEDIUM).
+    if (type == GL_DEBUG_TYPE_ERROR || type == GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR)
         LOG_ERROR() << ss.str();
+    else if (severityRank(severity) >= severityRank(GL_DEBUG_SEVERITY_MEDIUM))
+        LOG_WARNING() << ss.str();
     else
         LOG_INFO() << ss.str();
 }

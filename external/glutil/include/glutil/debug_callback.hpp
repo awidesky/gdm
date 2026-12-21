@@ -36,9 +36,12 @@ void disableDebugCallbacks(bool disable = true);
  * @see GladDebugCallbacksMode for available modes.
  */
 GladDebugCallbacksMode setGladDebugCallbacks(GladDebugCallbacksMode mode);
-/** 
- * Set minimum severity level for OpenGL debug message filtering.
- * e.g. If passed GL_DEBUG_SEVERITY_LOW, GL_DEBUG_SEVERITY_NOTIFICATION callback wouldn't print
+/**
+ * Set minimum severity of OpenGL debug messages to print (default: GL_DEBUG_SEVERITY_LOW, which drops NOTIFICATION).
+ * Messages of type ERROR/UNDEFINED_BEHAVIOR are logged as errors, others of MEDIUM or higher severity as warnings,
+ * the rest as info.
+ * GL disables LOW messages by default. glDebugMessageControl() enables or silences messages by source, type,
+ * severity or id, e.g. glDebugMessageControl(GL_DONT_CARE, GL_DEBUG_TYPE_PERFORMANCE, GL_DONT_CARE, 0, nullptr, GL_FALSE).
  */
 void setDebugCallbackSeverityThreshold(GLenum debugCallbackSeverityThreshold);
 

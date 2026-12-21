@@ -719,6 +719,7 @@ The philosophy of GLUtil's debug system is mostly behind-the-scenes work that gi
 | Component | Description |
 |-----------|-------------|
 | `glutil::debug::init()` | Install `GL_KHR_debug` callback, set up GL object tracking, print GL runtime info |
+| `glutil::debug::setDebugCallbackSeverityThreshold()` | Minimum severity of debug messages to print (default: `GL_DEBUG_SEVERITY_LOW`). Type `ERROR`/`UNDEFINED_BEHAVIOR` is logged as an error, other `MEDIUM`+ messages as warnings, the rest as info |
 | `glutil::debug::labelGLobject()` | Label GL objects (requires `GL_KHR_debug` or GL 4.3+) |
 | `glutil::debug::getGLobjectLabel()` | Retrieve GL object label |
 | `glutil::debug::isGL_KHR_debugSupported()` | Runtime check for `GL_KHR_debug` availability |
@@ -789,7 +790,7 @@ Below is expected output; you can see how the OpenGL error, stacktrace, and rela
 Lines starting with // are comments; not a part of output.
 <pre>
 // `gldebugCallback` section is OpenGL's debug output callback(GL 4.3+ needed)
-[ERROR] OpenGL debug message callback invoked!
+[ERROR] OpenGL debug message (ERROR, HIGH)
 ---------------------gldebugCallback-start----------------
 Message: Error has been generated. GL error GL_INVALID_OPERATION in (null): (ID: 173538523) Generic error
 ID: 1282
