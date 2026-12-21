@@ -16,6 +16,7 @@
 
 #include <filesystem>
 #include <iostream>
+#include <string>
 
 #include <glutil/path.hpp>
 #include "config.hpp"
@@ -35,6 +36,7 @@ static std::string findExistingFile(const fs::path& dir) {
 }
 
 static int failures = 0;
+static int skipped = 0;
 
 static void printResult(const std::string& title, const std::string& testPath, bool expectedSuccess) {
     const glutil::PathResolveResult r = glutil::pathResolve(testPath);
@@ -100,13 +102,25 @@ int main() {
 #endif
     , true);
 
-    // 6. PROJECT_ROOT
-    printResult("6. PROJECT_ROOT branch success", "CMakeLists.txt", true);
+    // 6. PROJECT_ROOT: testable only where the build machine's source tree exists (not in a relocated
+    //    binary), and the file is not in the working/executable dir, which are searched first.
+    std::error_code ec;
+    const char* skipReason =
+        !fs::exists(glutil::getProjectRootDirectory() / "CMakeLists.txt", ec) ? "PROJECT_ROOT does not exist on this machine"
+        : fs::exists(cwd / "CMakeLists.txt", ec) || fs::exists(glutil::getExecutableDirectory() / "CMakeLists.txt", ec)
+            ? "CMakeLists.txt in the working or executable dir is found first"
+            : nullptr;
+    if (skipReason) {
+        ++skipped;
+        std::cout << "==============================\n[SKIP] 6. PROJECT_ROOT branch: " << skipReason << '\n';
+    } else {
+        printResult("6. PROJECT_ROOT branch success", "CMakeLists.txt", true);
+    }
 
     if (failures > 0) {
         std::cerr << "\n[SUMMARY] " << failures << " test(s) FAILED\n";
     } else {
-        std::cout << "\n[SUMMARY] All tests PASSED\n";
+        std::cout << "\n[SUMMARY] All tests PASSED" << (skipped ? " (" + std::to_string(skipped) + " skipped)" : "") << '\n';
     }
     return failures > 0 ? 1 : 0;
 }
