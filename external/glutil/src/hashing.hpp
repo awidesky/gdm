@@ -78,6 +78,10 @@ inline ErrorReport logErrorOccurrence(ErrorHash hash, ErrorMap& map, ErrorTime i
 
     // 1. first registered
     if (it == map.end()) {
+        // Distinct errors are normally a few dozen; the cap only bounds keys that never repeat
+        // (e.g. a driver message embedding a per-frame counter). Clearing restarts open bursts.
+        constexpr size_t kMaxEntries = 1024;
+        if (map.size() >= kMaxEntries) map.clear();
         map.emplace(hash, ErrorStat{now, 1});
         return ErrorReport{-1, 1}; // first ever occurrence
     }
