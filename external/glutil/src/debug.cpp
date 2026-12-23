@@ -191,15 +191,11 @@ static void* getCurrentContextID() {
 #endif
 #endif
 }
+// Runs on every call: initDebugCallbacks() is idempotent, and remembering the last context by address
+// would skip a new context allocated at a destroyed one's address.
 void init() {
-    static void* lastInitializedContext = nullptr;
-
-    void* currentContext = getCurrentContextID();
-    if (!currentContext || lastInitializedContext == currentContext) return;
-
+    if (!getCurrentContextID()) return;
     initDebugCallbacks();
-
-    lastInitializedContext = currentContext;
 }
 
 } // namespace glutil::debug

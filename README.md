@@ -718,7 +718,7 @@ The philosophy of GLUtil's debug system is mostly behind-the-scenes work that gi
 
 | Component | Description |
 |-----------|-------------|
-| `glutil::debug::init()` | Install `GL_KHR_debug` callback, set up GL object tracking, print GL runtime info |
+| `glutil::debug::init()` | Install `GL_KHR_debug` callback and set up GL object tracking for the current context (safe to call again) |
 | `glutil::debug::setDebugCallbackSeverityThreshold()` | Minimum severity of debug messages to print (default: `GL_DEBUG_SEVERITY_LOW`). Type `ERROR`/`UNDEFINED_BEHAVIOR` is logged as an error, other `MEDIUM`+ messages as warnings, the rest as info |
 | `glutil::debug::labelGLobject()` | Label GL objects (requires `GL_KHR_debug` or GL 4.3+) |
 | `glutil::debug::getGLobjectLabel()` | Retrieve GL object label |
