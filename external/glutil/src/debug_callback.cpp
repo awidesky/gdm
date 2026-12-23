@@ -98,6 +98,15 @@ static GLenum normalizeTextureTarget(GLenum target) {
         default: return target;
     }
 }
+// Aggregates a warning that can repeat every frame, as fullPostCallback does for GL errors.
+// Returns false while repeats are being counted; otherwise sets suffix to the repeat count, if any.
+static bool shouldLogRepeated(ErrorHash hash, std::string& suffix) {
+    const ErrorReport report = logErrorOccurrence(hash, g_gladCallbackMap);
+    if (report.count == 0) return false;
+    if (report.intervalSec > 0)
+        suffix = " occurred " + std::to_string(report.count) + " times in " + std::to_string(report.intervalSec) + " seconds.";
+    return true;
+}
 #ifdef _MSC_VER
 #pragma warning(push)
 #pragma warning(disable : 6269)
@@ -275,7 +284,9 @@ static void trackGLFunctions(void* ret, const char* name, int len_args, va_list 
             else if (target == GL_ELEMENT_ARRAY_BUFFER)
                 id = tracker.boundElementArrayBuffer;
             else {
-                LOG_WARNING() << "[glBufferData] Unknown buffer binding target : " << glBufferTypeToString(target);
+                std::string repeated;
+                if (shouldLogRepeated(hashError("glBufferData unknown target", target), repeated))
+                    LOG_WARNING() << "[glBufferData] Unknown buffer binding target : " << glBufferTypeToString(target) << repeated;
                 break;
             }
             if (auto* info = tracker.buffers.get(id)) {
@@ -518,15 +529,19 @@ static void autoPostInspector(void* ret, const char* name, int len_args, va_list
         case GLFunctions::DrawElements: {
             GLint currentVAO = GLStateTracker::instance().boundVAO;
             if (currentVAO == 0) {
-                LOG_ERROR() << "[AutoPostInspector] No VAO bound for " << name << " (called from "
-                            << getCalledGLfunctionName() << ")";
+                const std::string caller = getCalledGLfunctionName();
+                std::string repeated;
+                if (shouldLogRepeated(hashError("No VAO bound", name, caller), repeated))
+                    LOG_ERROR() << "[AutoPostInspector] No VAO bound for " << name << " (called from " << caller << ")" << repeated;
             }
 
             GLint currentProgram = 0;
             glGetIntegerv(GL_CURRENT_PROGRAM, &currentProgram);
             if (currentProgram == 0) {
-                LOG_ERROR() << "[AutoPostInspector] No shader program bound for " << name << " (called from "
-                            << getCalledGLfunctionName() << ")";
+                const std::string caller = getCalledGLfunctionName();
+                std::string repeated;
+                if (shouldLogRepeated(hashError("No shader program bound", name, caller), repeated))
+                    LOG_ERROR() << "[AutoPostInspector] No shader program bound for " << name << " (called from " << caller << ")" << repeated;
             }
             break;
         }
@@ -749,8 +764,9 @@ static void debugMessageCallback(GLenum source, GLenum type, GLuint id, GLenum s
 
     if (severityThresholdCheck(severity)) return;
 
-    // compute hash based on stable identifiers
-    const ErrorHash hash = hashError(id, source, type, severity);
+    // compute hash based on stable identifiers; the message tells apart drivers that reuse one id
+    // for different messages (e.g. NVIDIA uses the GL error code as the id)
+    const ErrorHash hash = hashError(id, source, type, severity, message);
     const ErrorReport report = logErrorOccurrence(hash, g_glDebugMessageMap);
 
     // still accumulating -> skip logging

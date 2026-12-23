@@ -898,7 +898,7 @@ In function glBindTexture
 ```
 
 When an erroneous GL function call is invoked inside of rendering loop, the error log will printed every frame, spamming the console.
-To avoid this, repeated identical errors are aggregated: only the first occurrence of a burst is reported with a full stack trace. Further identical errors within the burst window (default 3 seconds) only bump a counter, and are summarized as `occurred N times in S seconds` when the burst is flushed.
+To avoid this, repeated identical errors (GL errors, debug output messages, and auto-inspector warnings) are aggregated: only the first occurrence of a burst is reported with a full stack trace. Further identical errors within the burst window (default 3 seconds) only bump a counter, and are summarized as `occurred N times in S seconds` when the burst is flushed.
 ```
 [ERROR] [GL Error] GL_INVALID_OPERATION(1282)
 In function glDrawArrays
