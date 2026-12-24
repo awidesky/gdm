@@ -4,7 +4,7 @@
 /** The version number macro */
 #define GLUTIL_VERSION_MAJOR    1
 #define GLUTIL_VERSION_MINOR    2
-#define GLUTIL_VERSION_REVISION 0
+#define GLUTIL_VERSION_REVISION 1
 
 /** Includes all glutil headders */
 #include <glutil/path.hpp>

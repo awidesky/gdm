@@ -96,7 +96,7 @@ FetchContent_MakeAvailable(gdm)
 ```cmake
 FetchContent_Declare(gdm
     GIT_REPOSITORY https://github.com/awidesky/gdm.git
-    GIT_TAG        v1.2.0       # or a commit SHA
+    GIT_TAG        v1.2.1       # or a commit SHA
     GIT_SHALLOW    TRUE
     SOURCE_DIR     "${CMAKE_SOURCE_DIR}/external/gdm"
 )

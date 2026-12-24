@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(GDM
-	VERSION 1.2.0
+	VERSION 1.2.1
 	LANGUAGES C CXX
 	HOMEPAGE_URL "https://github.com/awidesky/gdm"
 )
